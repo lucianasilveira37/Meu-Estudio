@@ -105,6 +105,7 @@ function PublicInvitationContent() {
   const [notFound, setNotFound] = useState(false)
 
   const [guestName, setGuestName] = useState('')
+  const [guestPhone, setGuestPhone] = useState('')
   const [companions, setCompanions] = useState(0)
 
   const [sending, setSending] = useState(false)
@@ -118,7 +119,6 @@ function PublicInvitationContent() {
   const [pixCopied, setPixCopied] = useState(false)
 
   const [invitationId, setInvitationId] = useState<string | null>(null)
-  const [whatsappUrl, setWhatsappUrl] = useState('')
 
   // Busca somente convites publicados
   useEffect(() => {
@@ -229,7 +229,8 @@ function PublicInvitationContent() {
     }
   }
 
-  // Registra a confirmação no Supabase e prepara o WhatsApp
+  
+  // Registra a resposta no Supabase e abre o WhatsApp do anfitrião.
   async function sendConfirmation(
     answer: 'attending' | 'not_attending'
   ) {
@@ -237,10 +238,26 @@ function PublicInvitationContent() {
 
     setConfirmationError('')
     setConfirmationMessage('')
-    setWhatsappUrl('')
 
     if (!guestName.trim()) {
       setConfirmationError('Digite seu nome para confirmar.')
+      return
+    }
+
+    const typedPhone = guestPhone.replace(/\D/g, '')
+    let normalizedPhone = typedPhone
+
+    if (typedPhone.length === 10 || typedPhone.length === 11) {
+      normalizedPhone = `55${typedPhone}`
+    } else if (
+      typedPhone.length === 12 || typedPhone.length === 13
+    ) {
+      if (!typedPhone.startsWith('55')) {
+        setConfirmationError('Informe um telefone válido com DDD.')
+        return
+      }
+    } else {
+      setConfirmationError('Informe um celular válido com DDD.')
       return
     }
 
@@ -262,100 +279,113 @@ function PublicInvitationContent() {
       return
     }
 
-    const guest = guestName.trim()
+    // Prepara o WhatsApp do anfitrião.
+    const hostPhone = (project.hostWhatsapp || '').replace(/\D/g, '')
+    let normalizedHostPhone = hostPhone
 
-    // Converte as opções do formulário para os valores aceitos pelo banco
-    const response =
-      answer === 'attending' ? 'confirmed' : 'declined'
+    if (
+      hostPhone.length === 10 ||
+      hostPhone.length === 11
+    ) {
+      normalizedHostPhone = `55${hostPhone}`
+    }
 
-    // Prepara o telefone do anfitrião
-    const whatsappNumber = (project.hostWhatsapp || '')
-      .replace(/\D/g, '')
+    // Abre uma aba durante o clique do usuário para evitar bloqueio
+    // do navegador após a espera da resposta do Supabase.
+    let whatsappWindow: Window | null = null
 
-    const formattedNumber = whatsappNumber
-      ? whatsappNumber.startsWith('55')
-        ? whatsappNumber
-        : `55${whatsappNumber}`
-      : ''
-
-    // Prepara a mensagem do WhatsApp
-    const whatsappMessage =
-      answer === 'attending'
-        ? `Olá! Sou ${guest} e confirmo minha presença no evento. Acompanhantes: ${numberOfCompanions}. 💜`
-        : `Olá! Sou ${guest} e infelizmente não poderei comparecer ao evento.`
-
-    const url = formattedNumber
-      ? `https://wa.me/${formattedNumber}?text=${encodeURIComponent(whatsappMessage)}`
-      : ''
-
-    // Tenta abrir a janela durante o clique para evitar bloqueio do navegador
-    const whatsappWindow = url
-      ? window.open('about:blank', '_blank')
-      : null
+    if (
+      normalizedHostPhone.startsWith('55') &&
+      (normalizedHostPhone.length === 12 ||
+        normalizedHostPhone.length === 13)
+    ) {
+      whatsappWindow = window.open('about:blank', '_blank')
+    }
 
     setSending(true)
 
     try {
-      // Salva na tabela correta do Supabase
       const { error } = await supabase
         .from('invitation_rsvps')
         .insert({
           invitation_id: invitationId,
-          guest_name: guest,
+          guest_name: guestName.trim(),
+          phone: guestPhone.trim(),
+          phone_normalized: normalizedPhone,
           companions: numberOfCompanions,
-          response,
+          response: answer === 'attending' ? 'confirmed' : 'declined',
         })
 
       if (error) {
         console.error('Erro ao registrar confirmação:', error)
 
-        if (whatsappWindow) {
-          whatsappWindow.close()
-        }
+        if (whatsappWindow) whatsappWindow.close()
 
-        setConfirmationError(
-          `Não foi possível registrar sua resposta: ${error.message}`
-        )
+        if (error.code === '23505') {
+          setConfirmationError(
+            'Este número de celular já foi utilizado para responder a este convite. Cada telefone pode enviar apenas uma resposta.'
+          )
+        } else {
+          setConfirmationError(
+            `Não foi possível registrar sua resposta: ${error.message}`
+          )
+        }
 
         return
       }
 
-      // Atualiza a tela após o registro bem-sucedido
+      const responseText =
+        answer === 'attending'
+          ? 'CONFIRMOU PRESENÇA'
+          : 'NÃO PODERÁ COMPARECER'
+
+      const whatsappMessage = [
+        '💜 *Nova resposta ao convite!*',
+        '',
+        `🎉 *Evento:* ${project.name}`,
+        `👤 *Convidado:* ${guestName.trim()}`,
+        `📱 *Celular:* ${guestPhone.trim()}`,
+        `📋 *Resposta:* ${responseText}`,
+        `👥 *Acompanhantes:* ${numberOfCompanions}`,
+        '',
+        'Mensagem enviada pelo Meu Estúdio.',
+      ].join('\n')
+
+    const whatsappUrl =
+  `https://wa.me/${normalizedHostPhone}?text=${encodeURIComponent(whatsappMessage)}`
+
+if (whatsappWindow) {
+  whatsappWindow.location.href = whatsappUrl
+} else if (
+  normalizedHostPhone.startsWith('55') &&
+  (normalizedHostPhone.length === 12 ||
+    normalizedHostPhone.length === 13)
+) {
+  // Alternativa quando o navegador bloqueia a nova aba.
+  window.location.href = whatsappUrl
+} else {
+  setConfirmationMessage(
+    'Sua resposta foi registrada, mas o número do WhatsApp do anfitrião está ausente ou inválido. Verifique o cadastro do convite.'
+  )
+}
+
       setConfirmed(true)
 
-      setConfirmationMessage(
-        answer === 'attending'
-          ? 'Sua presença foi confirmada com sucesso! Aguardamos você! 💜'
-          : 'Sua resposta foi registrada. Sentiremos sua falta! 💜'
-      )
-
-      setGuestName('')
-      setCompanions(0)
-
-      // Encaminha para o WhatsApp do anfitrião
-      if (url) {
-        if (whatsappWindow) {
-          whatsappWindow.location.href = url
-        } else {
-          // Link alternativo caso o navegador bloqueie a janela
-          setWhatsappUrl(url)
-        }
-      } else {
+      if (whatsappWindow) {
         setConfirmationMessage(
           answer === 'attending'
-            ? 'Sua presença foi confirmada com sucesso! Aguardamos você! 💜 O WhatsApp do anfitrião ainda não está configurado.'
-            : 'Sua resposta foi registrada. Sentiremos sua falta! 💜 O WhatsApp do anfitrião ainda não está configurado.'
+            ? 'Sua presença foi confirmada com sucesso! O WhatsApp do anfitrião foi aberto com sua confirmação. 💜'
+            : 'Sua resposta foi registrada! O WhatsApp do anfitrião foi aberto para avisar que você não poderá comparecer. 💜'
         )
       }
-    } catch (error) {
-      console.error(
-        'Erro inesperado ao registrar confirmação:',
-        error
-      )
 
-      if (whatsappWindow) {
-        whatsappWindow.close()
-      }
+      setGuestName('')
+      setGuestPhone('')
+      setCompanions(0)
+    } catch (error) {
+      console.error('Erro inesperado ao registrar confirmação:', error)
+
+      if (whatsappWindow) whatsappWindow.close()
 
       setConfirmationError(
         'Ocorreu um erro ao enviar sua resposta. Tente novamente.'
@@ -364,6 +394,7 @@ function PublicInvitationContent() {
       setSending(false)
     }
   }
+
 
   if (loading) {
     return (
@@ -711,16 +742,6 @@ function PublicInvitationContent() {
               <h3>Resposta registrada! 💜</h3>
               <p>{confirmationMessage}</p>
 
-              {whatsappUrl && (
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={styles.link}
-                >
-                  Abrir WhatsApp do anfitrião ↗
-                </a>
-              )}
             </div>
           ) : (
             <form
@@ -744,6 +765,30 @@ function PublicInvitationContent() {
                 placeholder="Digite seu nome completo"
                 style={styles.input}
               />
+
+              <label htmlFor="guest-phone">
+                Número de celular com DDD
+              </label>
+
+              <input
+                id="guest-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                required
+                maxLength={20}
+                value={guestPhone}
+                onChange={(event) => {
+                  setGuestPhone(event.target.value)
+                  setConfirmationError('')
+                }}
+                placeholder="(88) 99999-9999"
+                style={styles.input}
+              />
+
+              <small style={styles.companionsInfo}>
+                Cada número de celular pode responder uma única vez a este convite.
+              </small>
 
               <label htmlFor="companions">
                 Quantidade de acompanhantes

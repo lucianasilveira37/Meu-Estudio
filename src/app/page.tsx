@@ -87,6 +87,31 @@ type RSVP = {
   created_at: string
 }
 
+type Background = {
+  id: string
+  owner_id: string
+  name: string
+  description: string | null
+  category: string
+  image_url: string
+  storage_path: string | null
+  is_published: boolean
+  created_at: string
+}
+
+const ADMIN_UID = 'b46b5575-2338-42ec-95b9-d860dbe1d792'
+
+const backgroundCategories = [
+  'Casamento',
+  'Aniversário',
+  'Infantil',
+  'Chá de bebê',
+  'Festa',
+  'Floral',
+  'Minimalista',
+  'Outros',
+]
+
 
 function slugForProject(ownerId: string, projectId: number) {
   return `convite-${ownerId.replace(/-/g, '').slice(0, 12)}-${projectId}`
@@ -148,6 +173,17 @@ export default function Home() {
 const [reportRsvps, setReportRsvps] = useState<RSVP[]>([])
 const [reportLoading, setReportLoading] = useState(false)
 const [reportError, setReportError] = useState('')
+
+
+const [backgrounds, setBackgrounds] = useState<Background[]>([])
+const [backgroundLoading, setBackgroundLoading] = useState(false)
+const [backgroundName, setBackgroundName] = useState('')
+const [backgroundDescription, setBackgroundDescription] = useState('')
+const [backgroundCategory, setBackgroundCategory] = useState('Outros')
+const [backgroundFile, setBackgroundFile] = useState<File | null>(null)
+const [backgroundSaving, setBackgroundSaving] = useState(false)
+const [backgroundSearch, setBackgroundSearch] = useState('')
+
 
   async function moveProjectImageToStorage(project: Project, ownerId: string): Promise<Project> {
     const image = project.backgroundImage || ''
@@ -437,16 +473,34 @@ function uploadBackground(file: File) {
       const { data, error } = await supabase.auth.getSession()
       if (!mounted) return
       if (error) setAuthError('Não foi possível verificar seu acesso. Atualize a página e tente novamente.')
-      setUser(data.session?.user ?? null)
+      const sessionUser = data.session?.user ?? null
+
+if (sessionUser && sessionUser.id !== ADMIN_UID) {
+  await supabase.auth.signOut()
+  setUser(null)
+  setAuthError('Esta conta não tem autorização para acessar o Meu Estúdio.')
+} else {
+  setUser(sessionUser)
+}
       setAuthLoading(false)
     }
 
     void checkSession()
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!mounted) return
-      setUser(session?.user ?? null)
-      setAuthLoading(false)
-    })
+  if (!mounted) return
+
+  const sessionUser = session?.user ?? null
+
+  if (sessionUser && sessionUser.id !== ADMIN_UID) {
+    setUser(null)
+    setAuthError('Esta conta não tem autorização para acessar o Meu Estúdio.')
+    void supabase.auth.signOut()
+  } else {
+    setUser(sessionUser)
+  }
+
+  setAuthLoading(false)
+})
 
     return () => {
       mounted = false
@@ -557,6 +611,226 @@ function uploadBackground(file: File) {
     void loadProjects()
     return () => { cancelled = true }
   }, [user])
+
+
+async function loadBackgrounds() {
+  if (!user || user.id !== ADMIN_UID) return
+
+  setBackgroundLoading(true)
+
+  const { data, error } = await supabase
+    .from('background_library')
+    .select('*')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('Erro ao carregar biblioteca:', error)
+    alert(`Não foi possível carregar os fundos: ${error.message}`)
+  } else {
+    setBackgrounds((data || []) as Background[])
+  }
+
+  setBackgroundLoading(false)
+}
+
+async function saveBackground(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault()
+
+  if (!user || user.id !== ADMIN_UID) {
+    alert('Somente a administradora pode cadastrar fundos.')
+    return
+  }
+
+  if (!backgroundName.trim() || !backgroundFile) {
+    alert('Informe o nome e escolha uma imagem.')
+    return
+  }
+
+  if (!backgroundFile.type.startsWith('image/')) {
+    alert('Escolha um arquivo de imagem válido.')
+    return
+  }
+
+  if (backgroundFile.size > 12 * 1024 * 1024) {
+    alert('A imagem deve ter no máximo 12 MB.')
+    return
+  }
+
+  setBackgroundSaving(true)
+
+  try {
+    const extension = backgroundFile.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const path = `${user.id}/${crypto.randomUUID()}.${extension}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('fundos')
+      .upload(path, backgroundFile, {
+        upsert: false,
+        contentType: backgroundFile.type,
+        cacheControl: '3600',
+      })
+
+    if (uploadError) throw uploadError
+
+    const { data: publicData } = supabase.storage
+      .from('fundos')
+      .getPublicUrl(path)
+
+    const { error: insertError } = await supabase
+      .from('background_library')
+      .insert({
+        owner_id: user.id,
+        name: backgroundName.trim(),
+        description: backgroundDescription.trim() || null,
+        category: backgroundCategory,
+        image_url: publicData.publicUrl,
+        storage_path: path,
+        is_published: false,
+      })
+
+    if (insertError) {
+      await supabase.storage.from('fundos').remove([path])
+      throw insertError
+    }
+
+    setBackgroundName('')
+    setBackgroundDescription('')
+    setBackgroundCategory('Outros')
+    setBackgroundFile(null)
+
+    const fileInput = document.getElementById('library-background-file') as HTMLInputElement | null
+    if (fileInput) fileInput.value = ''
+
+    await loadBackgrounds()
+    alert('Fundo cadastrado com sucesso!')
+  } catch (error) {
+    console.error('Erro ao cadastrar fundo:', error)
+    alert(error instanceof Error ? error.message : 'Não foi possível cadastrar o fundo.')
+  } finally {
+    setBackgroundSaving(false)
+  }
+}
+
+async function updateBackground(
+  background: Background,
+  changes: Partial<Pick<Background, 'name' | 'description' | 'category' | 'is_published'>>
+) {
+  if (!user || user.id !== ADMIN_UID) {
+    alert('Acesso não autorizado.')
+    return
+  }
+
+  const { error } = await supabase
+    .from('background_library')
+    .update(changes)
+    .eq('id', background.id)
+    .eq('owner_id', user.id)
+
+  if (error) {
+    alert(`Não foi possível atualizar o fundo: ${error.message}`)
+    return
+  }
+
+  await loadBackgrounds()
+}
+
+async function editBackground(background: Background) {
+  const name = window.prompt('Nome do fundo:', background.name)
+  if (name === null) return
+
+  if (!name.trim()) {
+    alert('O nome não pode ficar vazio.')
+    return
+  }
+
+  const description = window.prompt(
+    'Descrição do fundo:',
+    background.description || ''
+  )
+  if (description === null) return
+
+  const category = window.prompt(
+    `Categoria (${backgroundCategories.join(', ')}):`,
+    background.category
+  )
+  if (category === null) return
+
+  await updateBackground(background, {
+    name: name.trim(),
+    description: description.trim(),
+    category: backgroundCategories.includes(category)
+      ? category
+      : 'Outros',
+  })
+}
+
+async function toggleBackgroundPublication(background: Background) {
+  await updateBackground(background, {
+    is_published: !background.is_published,
+  })
+}
+
+async function deleteBackground(background: Background) {
+  if (!user || user.id !== ADMIN_UID) {
+    alert('Acesso não autorizado.')
+    return
+  }
+
+useEffect(() => {
+  if (user?.id === ADMIN_UID && active === 'Biblioteca') {
+    void loadBackgrounds()
+  }
+}, [user, active])
+
+
+  const confirmed = window.confirm(
+    `Deseja realmente excluir o fundo "${background.name}"?`
+  )
+
+  if (!confirmed) return
+
+  const { error: rowError } = await supabase
+    .from('background_library')
+    .delete()
+    .eq('id', background.id)
+    .eq('owner_id', user.id)
+
+  if (rowError) {
+    alert(`Não foi possível excluir o fundo: ${rowError.message}`)
+    return
+  }
+
+  if (background.storage_path) {
+    const { error: storageError } = await supabase.storage
+      .from('fundos')
+      .remove([background.storage_path])
+
+    if (storageError) {
+      console.error('Não foi possível remover o arquivo:', storageError)
+      alert('O registro foi excluído, mas não foi possível remover a imagem do Storage.')
+    }
+  }
+
+  await loadBackgrounds()
+}
+
+function chooseLibraryBackground(background: Background) {
+  if (!background.is_published) {
+    alert('Publique este fundo na Biblioteca antes de utilizá-lo.')
+    return
+  }
+
+  setDraft((previous) => ({
+    ...previous,
+    backgroundImage: background.image_url,
+    backgroundImageWidth: undefined,
+    backgroundImageHeight: undefined,
+  }))
+
+  setSelectedLayer(null)
+  alert('Fundo aplicado ao convite! Não esqueça de salvar.')
+}
+
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -1327,6 +1601,70 @@ function printReport() {
                       Remover foto de fundo
                     </button>
                   )}
+                  
+<div style={{
+  margin: '16px 0 20px',
+  padding: 14,
+  background: '#faf7fc',
+  borderRadius: 12,
+}}>
+  <h3 style={{ fontSize: 17, marginBottom: 8 }}>
+    🖼️ Escolher da minha Biblioteca
+  </h3>
+
+  <p style={{ fontSize: 13, color: '#777', marginBottom: 12 }}>
+    Selecione um dos fundos publicados na sua Biblioteca.
+  </p>
+
+  <button
+    type="button"
+    className="open-project"
+    onClick={() => setActive('Biblioteca')}
+  >
+    Abrir Biblioteca
+  </button>
+
+  {backgrounds.filter((item) => item.is_published).length > 0 && (
+    <div style={{
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))',
+      gap: 10,
+      marginTop: 14,
+    }}>
+      {backgrounds
+        .filter((item) => item.is_published)
+        .map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            onClick={() => chooseLibraryBackground(item)}
+            style={{
+              padding: 5,
+              border: '1px solid #eadff2',
+              borderRadius: 10,
+              background: '#fff',
+              cursor: 'pointer',
+            }}
+          >
+            <img
+              src={item.image_url}
+              alt={item.name}
+              style={{
+                width: '100%',
+                height: 115,
+                objectFit: 'cover',
+                borderRadius: 7,
+              }}
+            />
+            <small style={{ display: 'block', marginTop: 5 }}>
+              {item.name}
+            </small>
+          </button>
+        ))}
+    </div>
+  )}
+</div>
+
 
                   <hr style={{ margin: '24px 0', borderColor: '#eee' }} />
 
@@ -1775,6 +2113,188 @@ function printReport() {
       </>
     )}
   </section>
+  
+
+) : active === 'Biblioteca' ? (
+  <section>
+    <div className="welcome">
+      <div>
+        <span className="eyebrow">SEU ACERVO PRIVADO</span>
+        <h1>Biblioteca de fundos <span>✦</span></h1>
+        <p>Organize as imagens que você utiliza nos convites.</p>
+      </div>
+    </div>
+
+    <div className="stat-card" style={{ display: 'block', marginBottom: 24 }}>
+      <h2 style={{ marginBottom: 16 }}>＋ Adicionar novo fundo</h2>
+
+      <form onSubmit={saveBackground}>
+        <label>Nome do fundo</label>
+        <input
+          className="search"
+          required
+          value={backgroundName}
+          onChange={(e) => setBackgroundName(e.target.value)}
+          placeholder="Ex.: Flores delicadas"
+          style={{ width: '100%', margin: '8px 0 16px' }}
+        />
+
+        <label>Descrição (opcional)</label>
+        <textarea
+          className="search"
+          value={backgroundDescription}
+          onChange={(e) => setBackgroundDescription(e.target.value)}
+          placeholder="Descreva este fundo..."
+          style={{ width: '100%', minHeight: 75, padding: 12, margin: '8px 0 16px' }}
+        />
+
+        <label>Categoria</label>
+        <select
+          className="search"
+          value={backgroundCategory}
+          onChange={(e) => setBackgroundCategory(e.target.value)}
+          style={{ width: '100%', margin: '8px 0 16px' }}
+        >
+          {backgroundCategories.map((category) => (
+            <option key={category} value={category}>{category}</option>
+          ))}
+        </select>
+
+        <label>Imagem do fundo</label>
+        <input
+          id="library-background-file"
+          type="file"
+          accept="image/*"
+          required
+          onChange={(e) => setBackgroundFile(e.target.files?.[0] || null)}
+          style={{ display: 'block', margin: '10px 0 18px' }}
+        />
+
+        <button
+          type="submit"
+          className="primary-button"
+          disabled={backgroundSaving}
+        >
+          {backgroundSaving ? 'Enviando imagem...' : 'Salvar fundo na Biblioteca'}
+        </button>
+      </form>
+    </div>
+
+    <div className="section-heading">
+      <div>
+        <h2>Meus fundos</h2>
+        <p>{backgrounds.length} imagem(ns) cadastrada(s).</p>
+      </div>
+
+      <button className="open-project" onClick={() => loadBackgrounds()}>
+        Atualizar
+      </button>
+    </div>
+
+    <input
+      className="search"
+      placeholder="Buscar por nome ou categoria..."
+      value={backgroundSearch}
+      onChange={(e) => setBackgroundSearch(e.target.value)}
+      style={{ width: '100%', marginBottom: 18 }}
+    />
+
+    {backgroundLoading ? (
+      <p>Carregando sua Biblioteca...</p>
+    ) : (
+      <div className="template-grid">
+        {backgrounds
+          .filter((item) =>
+            `${item.name} ${item.category}`
+              .toLowerCase()
+              .includes(backgroundSearch.toLowerCase())
+          )
+          .map((item) => (
+            <div className="template-card" key={item.id}>
+              <img
+                src={item.image_url}
+                alt={item.name}
+                style={{
+                  width: '100%',
+                  height: 210,
+                  objectFit: 'cover',
+                  borderRadius: 12,
+                }}
+              />
+
+              <div className="template-info">
+                <div>
+                  <strong>{item.name}</strong>
+                  <span>{item.category}</span>
+                  <span style={{
+                    color: item.is_published ? '#247a45' : '#946200',
+                    fontWeight: 600,
+                  }}>
+                    {item.is_published ? 'Publicado' : 'Rascunho'}
+                  </span>
+                </div>
+              </div>
+
+              {item.description && (
+                <p style={{ padding: '0 12px', fontSize: 12, color: '#777' }}>
+                  {item.description}
+                </p>
+              )}
+
+              <div style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 6,
+                padding: 12,
+              }}>
+                <button
+                  className="open-project"
+                  onClick={() => editBackground(item)}
+                >
+                  Editar
+                </button>
+
+                <button
+                  className="open-project"
+                  onClick={() => toggleBackgroundPublication(item)}
+                >
+                  {item.is_published ? 'Retirar publicação' : 'Publicar'}
+                </button>
+
+                <button
+                  className="open-project"
+                  onClick={() => {
+                    if (item.is_published) {
+                      chooseLibraryBackground(item)
+                      setActive('Editor')
+                    } else {
+                      alert('Publique o fundo antes de utilizá-lo no editor.')
+                    }
+                  }}
+                >
+                  Usar no convite
+                </button>
+
+                <button
+                  className="open-project"
+                  style={{ color: '#b42318' }}
+                  onClick={() => deleteBackground(item)}
+                >
+                  Excluir
+                </button>
+              </div>
+            </div>
+          ))}
+
+        {backgrounds.length === 0 && !backgroundLoading && (
+          <p>Sua Biblioteca ainda está vazia. Adicione seu primeiro fundo acima.</p>
+        )}
+      </div>
+    )}
+  </section>
+
+
+
 
           ) : active === 'Início' ? (
             <>
