@@ -1,11 +1,11 @@
 
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import QRCode from 'qrcode'
-import { supabase } from '@/lib/supabase'
-import { createPixPayload } from '@/lib/pix'
+import { createClient } from '@/lib/supabase'
+import { gerarPayloadPix, type PixKeyType } from '@/lib/pix'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 
 type Decoration = {
   id: number
@@ -34,13 +34,26 @@ type ExtraText = {
 }
 
 type GiftSuggestion = {
-  id: number
-  name: string
-  url: string
+  id: string
+  category: string
+  detail: string
 }
 
+type GiftRegistryItem = {
+  id: string
+  invitation_id: string
+  name: string
+  image_url: string | null
+  store_name: string | null
+  store_url: string | null
+  display_order: number
+  is_active: boolean
+}
+
+
+
 type PublicProject = {
-  id?: number
+  id?: string
   name: string
   category?: string
   symbol?: string
@@ -52,6 +65,7 @@ type PublicProject = {
   giftSuggestions?: GiftSuggestion[]
   message?: string
   hostWhatsapp?: string
+  allowCompanions?: boolean
   maxCompanions?: number
   backgroundColor?: string
   textColor?: string
@@ -60,15 +74,19 @@ type PublicProject = {
   backgroundImage?: string
   backgroundImageWidth?: number
   backgroundImageHeight?: number
+  frameImage?: string
+frameAssetPath?: string
   decorations?: Decoration[]
   layout?: Record<string, CanvasPosition>
   extraTexts?: ExtraText[]
-  pixKeyType?: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'EVP'
+  pixKeyType?: string
   pixKey?: string
   pixBeneficiary?: string
   pixCity?: string
   pixApproved?: boolean
 }
+
+type GiftPreference = 'surprise' | 'pix' | 'list'
 
 const defaultPositions: Record<string, CanvasPosition> = {
   symbol: { x: 50, y: 13, size: 48, rotation: 0 },
@@ -100,6 +118,8 @@ function PublicInvitationContent() {
   const params = useParams<{ slug: string }>()
   const slug = params.slug
 
+  const supabase = useMemo(() => createClient(), [])
+
   const [project, setProject] = useState<PublicProject | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -119,14 +139,32 @@ function PublicInvitationContent() {
   const [pixCopied, setPixCopied] = useState(false)
 
   const [invitationId, setInvitationId] = useState<string | null>(null)
+  const [registryItems, setRegistryItems] = useState<GiftRegistryItem[]>([])
+  const [reservedGiftIds, setReservedGiftIds] = useState<string[]>([])
 
-  // Busca somente convites publicados
+  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null)
+  const [giftPreference, setGiftPreference] =
+    useState<GiftPreference>('surprise')
+
+ const pixAvailable = Boolean(
+  project?.pixKey &&
+  project.pixBeneficiary &&
+  project.pixCity
+)
+
+  const availableGifts = registryItems.filter(
+    (gift) => !reservedGiftIds.includes(gift.id)
+  )
+
+  // Carrega o convite publicado, presentes e reservas.
   useEffect(() => {
     let active = true
 
     async function loadInvitation() {
       setLoading(true)
       setNotFound(false)
+      setRegistryItems([])
+      setReservedGiftIds([])
 
       const { data, error } = await supabase
         .from('invitations')
@@ -139,16 +177,63 @@ function PublicInvitationContent() {
 
       if (error || !data?.public_content) {
         console.error('Erro ao carregar convite:', error)
-
         setNotFound(true)
         setProject(null)
         setInvitationId(null)
-      } else {
-        setInvitationId(data.id)
-        setProject(data.public_content as PublicProject)
-        setNotFound(false)
+        setLoading(false)
+        return
       }
 
+      setInvitationId(data.id)
+
+const content = data.public_content as PublicProject
+
+console.log('DIAGNÓSTICO DO PIX:', {
+  pixApproved: content.pixApproved,
+  pixKeyType: content.pixKeyType,
+  temChave: Boolean(content.pixKey),
+  temBeneficiario: Boolean(content.pixBeneficiary),
+  temCidade: Boolean(content.pixCity),
+})
+
+setProject(content)
+
+      const { data: gifts, error: giftsError } = await supabase
+        .from('gift_registry_items')
+        .select(
+          'id, invitation_id, name, image_url, store_name, store_url, display_order, is_active'
+        )
+        .eq('invitation_id', data.id)
+        .eq('is_active', true)
+        .order('display_order', { ascending: true })
+
+      if (!active) return
+
+      if (giftsError) {
+        console.error('Erro ao carregar lista de presentes:', giftsError)
+        setRegistryItems([])
+      } else {
+        setRegistryItems(gifts || [])
+      }
+
+      const { data: reservedData, error: reservedError } = await supabase
+        .rpc('get_reserved_gift_ids', {
+          p_invitation_id: data.id,
+        })
+
+      if (!active) return
+
+      if (reservedError) {
+        console.error('Erro ao carregar presentes reservados:', reservedError)
+      } else {
+        setReservedGiftIds(
+          (reservedData || []).map(
+            (item: { gift_id: string }) => item.gift_id
+          )
+        )
+      }
+
+      setNotFound(false)
       setLoading(false)
     }
 
@@ -159,63 +244,70 @@ function PublicInvitationContent() {
     return () => {
       active = false
     }
-  }, [slug])
+  }, [slug, supabase])
 
-  // Gera o QR Code PIX quando o convite possui PIX aprovado
-  useEffect(() => {
-    let active = true
+ 
+// Gera o QR Code e o código PIX.
+useEffect(() => {
+  let active = true
 
-    async function generatePix() {
-      setPixQrCode('')
-      setPixPayload('')
-      setPixError('')
-      setPixCopied(false)
+  async function generatePix() {
+    setPixQrCode('')
+    setPixPayload('')
+    setPixError('')
+    setPixCopied(false)
 
-      if (
-        !project?.pixApproved ||
-        !project.pixKey ||
-        !project.pixBeneficiary ||
-        !project.pixCity
-      ) {
-        return
-      }
-
-      try {
-        const payload = createPixPayload({
-          key: project.pixKey,
-          name: project.pixBeneficiary,
-          city: project.pixCity,
-        })
-
-        const image = await QRCode.toDataURL(payload, {
-          width: 300,
-          margin: 2,
-          errorCorrectionLevel: 'M',
-        })
-
-        if (active) {
-          setPixPayload(payload)
-          setPixQrCode(image)
-        }
-      } catch (error) {
-        if (active) {
-          setPixError(
-            error instanceof Error
-              ? error.message
-              : 'Não foi possível gerar o QR Code PIX.'
-          )
-        }
-      }
+    if (
+      !project?.pixKey ||
+      !project.pixBeneficiary ||
+      !project.pixCity ||
+      !project.pixKeyType
+    ) {
+      return
     }
 
-    void generatePix()
+    try {
+      const payload = gerarPayloadPix({
+        tipo: project.pixKeyType as PixKeyType,
+        chave: project.pixKey,
+        beneficiario: project.pixBeneficiary,
+        cidade: project.pixCity,
+      })
 
-    return () => {
-      active = false
+      if (!active) return
+
+      // Disponibiliza o código mesmo se houver falha no QR Code.
+      setPixPayload(payload)
+
+      const image = await QRCode.toDataURL(payload, {
+        width: 300,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+      })
+
+      if (active) {
+        setPixQrCode(image)
+      }
+    } catch (error) {
+      if (active) {
+        setPixError(
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível gerar o PIX.'
+        )
+      }
     }
-  }, [project])
+  }
 
-  // Copia o código PIX
+  void generatePix()
+
+  return () => {
+    active = false
+  }
+}, [project])
+
+
+  // Copia o código PIX.
   async function copyPixCode() {
     if (!pixPayload) return
 
@@ -229,8 +321,7 @@ function PublicInvitationContent() {
     }
   }
 
-  
-  // Registra a resposta no Supabase e abre o WhatsApp do anfitrião.
+  // Registra RSVP e, se houver, reserva o presente na mesma operação.
   async function sendConfirmation(
     answer: 'attending' | 'not_attending'
   ) {
@@ -250,7 +341,8 @@ function PublicInvitationContent() {
     if (typedPhone.length === 10 || typedPhone.length === 11) {
       normalizedPhone = `55${typedPhone}`
     } else if (
-      typedPhone.length === 12 || typedPhone.length === 13
+      typedPhone.length === 12 ||
+      typedPhone.length === 13
     ) {
       if (!typedPhone.startsWith('55')) {
         setConfirmationError('Informe um telefone válido com DDD.')
@@ -261,13 +353,14 @@ function PublicInvitationContent() {
       return
     }
 
-    const numberOfCompanions =
-      answer === 'attending' ? companions : 0
+    const allowedCompanions = project.allowCompanions
+      ? Math.max(0, Math.min(20, project.maxCompanions ?? 0))
+      : 0
 
-    const allowedCompanions = Math.max(
-      0,
-      Math.min(20, project.maxCompanions ?? 0)
-    )
+    const numberOfCompanions =
+      answer === 'attending' && project.allowCompanions
+        ? companions
+        : 0
 
     if (
       numberOfCompanions < 0 ||
@@ -279,52 +372,100 @@ function PublicInvitationContent() {
       return
     }
 
+    // Valida a opção de presente antes de abrir o WhatsApp.
+    if (answer === 'attending') {
+      if (!giftPreference) {
+        setConfirmationError('Escolha uma opção de presente.')
+        return
+      }
+
+      if (giftPreference === 'pix' && !pixAvailable) {
+        setConfirmationError(
+          'A opção de presente PIX não está disponível neste convite.'
+        )
+        return
+      }
+
+      if (giftPreference === 'list') {
+        if (!selectedGiftId) {
+          setConfirmationError('Selecione um presente da lista.')
+          return
+        }
+
+        if (reservedGiftIds.includes(selectedGiftId)) {
+          setConfirmationError(
+            'Este presente já foi escolhido. Selecione outro.'
+          )
+          return
+        }
+      }
+    }
+
     // Prepara o WhatsApp do anfitrião.
     const hostPhone = (project.hostWhatsapp || '').replace(/\D/g, '')
     let normalizedHostPhone = hostPhone
 
-    if (
-      hostPhone.length === 10 ||
-      hostPhone.length === 11
-    ) {
+    if (hostPhone.length === 10 || hostPhone.length === 11) {
       normalizedHostPhone = `55${hostPhone}`
     }
 
-    // Abre uma aba durante o clique do usuário para evitar bloqueio
-    // do navegador após a espera da resposta do Supabase.
-    let whatsappWindow: Window | null = null
-
-    if (
+    const validHostPhone =
       normalizedHostPhone.startsWith('55') &&
       (normalizedHostPhone.length === 12 ||
         normalizedHostPhone.length === 13)
-    ) {
+
+    // Abre uma aba durante o clique para evitar bloqueio do navegador.
+    let whatsappWindow: Window | null = null
+
+    if (validHostPhone) {
       whatsappWindow = window.open('about:blank', '_blank')
     }
 
     setSending(true)
 
     try {
-      const { error } = await supabase
-        .from('invitation_rsvps')
-        .insert({
-          invitation_id: invitationId,
-          guest_name: guestName.trim(),
-          phone: guestPhone.trim(),
-          phone_normalized: normalizedPhone,
-          companions: numberOfCompanions,
-          response: answer === 'attending' ? 'confirmed' : 'declined',
-        })
+      const { error } = await supabase.rpc(
+        'submit_invitation_rsvp',
+        {
+          p_invitation_id: invitationId,
+          p_guest_name: guestName.trim(),
+          p_phone: guestPhone.trim(),
+          p_phone_normalized: normalizedPhone,
+          p_companions: numberOfCompanions,
+          p_response:
+            answer === 'attending' ? 'confirmed' : 'declined',
+          p_gift_preference:
+            answer === 'attending' ? giftPreference : null,
+          p_gift_id:
+            answer === 'attending' && giftPreference === 'list'
+              ? selectedGiftId
+              : null,
+        }
+      )
 
       if (error) {
         console.error('Erro ao registrar confirmação:', error)
 
-        if (whatsappWindow) whatsappWindow.close()
+        whatsappWindow?.close()
 
         if (error.code === '23505') {
           setConfirmationError(
             'Este número de celular já foi utilizado para responder a este convite. Cada telefone pode enviar apenas uma resposta.'
           )
+        } else if (
+          error.message?.includes('PRESENTE_INDISPONIVEL')
+        ) {
+          setConfirmationError(
+            'Este presente acabou de ser escolhido por outra pessoa. Selecione outro.'
+          )
+
+          if (selectedGiftId) {
+            setReservedGiftIds((current) =>
+              current.includes(selectedGiftId)
+                ? current
+                : [...current, selectedGiftId]
+            )
+          }
         } else {
           setConfirmationError(
             `Não foi possível registrar sua resposta: ${error.message}`
@@ -334,10 +475,41 @@ function PublicInvitationContent() {
         return
       }
 
+      // Atualiza a lista visualmente depois da reserva bem-sucedida.
+      if (
+        answer === 'attending' &&
+        giftPreference === 'list' &&
+        selectedGiftId
+      ) {
+        setReservedGiftIds((current) =>
+          current.includes(selectedGiftId)
+            ? current
+            : [...current, selectedGiftId]
+        )
+      }
+
       const responseText =
         answer === 'attending'
           ? 'CONFIRMOU PRESENÇA'
           : 'NÃO PODERÁ COMPARECER'
+
+      let giftDescription = ''
+
+      if (answer === 'attending') {
+        if (giftPreference === 'surprise') {
+          giftDescription = 'Presente surpresa'
+        } else if (giftPreference === 'pix') {
+          giftDescription = 'Presente pelo PIX'
+        } else if (giftPreference === 'list') {
+          const selectedGift = registryItems.find(
+            (gift) => gift.id === selectedGiftId
+          )
+
+          giftDescription = selectedGift
+            ? `Presente da lista: ${selectedGift.name}`
+            : 'Presente escolhido da lista'
+        }
+      }
 
       const whatsappMessage = [
         '💜 *Nova resposta ao convite!*',
@@ -347,45 +519,44 @@ function PublicInvitationContent() {
         `📱 *Celular:* ${guestPhone.trim()}`,
         `📋 *Resposta:* ${responseText}`,
         `👥 *Acompanhantes:* ${numberOfCompanions}`,
+        ...(giftDescription
+          ? [`🎁 *Presente:* ${giftDescription}`]
+          : []),
         '',
         'Mensagem enviada pelo Meu Estúdio.',
       ].join('\n')
 
-    const whatsappUrl =
-  `https://wa.me/${normalizedHostPhone}?text=${encodeURIComponent(whatsappMessage)}`
+      if (validHostPhone) {
+        const whatsappUrl =
+          `https://wa.me/${normalizedHostPhone}?text=${encodeURIComponent(whatsappMessage)}`
 
-if (whatsappWindow) {
-  whatsappWindow.location.href = whatsappUrl
-} else if (
-  normalizedHostPhone.startsWith('55') &&
-  (normalizedHostPhone.length === 12 ||
-    normalizedHostPhone.length === 13)
-) {
-  // Alternativa quando o navegador bloqueia a nova aba.
-  window.location.href = whatsappUrl
-} else {
-  setConfirmationMessage(
-    'Sua resposta foi registrada, mas o número do WhatsApp do anfitrião está ausente ou inválido. Verifique o cadastro do convite.'
-  )
-}
+        if (whatsappWindow) {
+          whatsappWindow.location.href = whatsappUrl
+        } else {
+          window.location.href = whatsappUrl
+        }
 
-      setConfirmed(true)
-
-      if (whatsappWindow) {
         setConfirmationMessage(
           answer === 'attending'
-            ? 'Sua presença foi confirmada com sucesso! O WhatsApp do anfitrião foi aberto com sua confirmação. 💜'
+            ? 'Sua presença foi confirmada! O WhatsApp do anfitrião foi aberto com sua confirmação. 💜'
             : 'Sua resposta foi registrada! O WhatsApp do anfitrião foi aberto para avisar que você não poderá comparecer. 💜'
+        )
+      } else {
+        setConfirmationMessage(
+          'Sua resposta foi registrada, mas o número do WhatsApp do anfitrião está ausente ou inválido.'
         )
       }
 
+      setConfirmed(true)
       setGuestName('')
       setGuestPhone('')
       setCompanions(0)
+      setSelectedGiftId(null)
+      setGiftPreference('surprise')
     } catch (error) {
       console.error('Erro inesperado ao registrar confirmação:', error)
 
-      if (whatsappWindow) whatsappWindow.close()
+      whatsappWindow?.close()
 
       setConfirmationError(
         'Ocorreu um erro ao enviar sua resposta. Tente novamente.'
@@ -394,7 +565,6 @@ if (whatsappWindow) {
       setSending(false)
     }
   }
-
 
   if (loading) {
     return (
@@ -413,10 +583,9 @@ if (whatsappWindow) {
     )
   }
 
-  const maxCompanions = Math.max(
-    0,
-    Math.min(20, project.maxCompanions ?? 0)
-  )
+  const maxCompanions = project.allowCompanions
+    ? Math.max(0, Math.min(20, project.maxCompanions ?? 0))
+    : 0
 
   const mapsLink =
     project.mapsUrl ||
@@ -464,7 +633,41 @@ if (whatsappWindow) {
                 : '3 / 4',
           }}
         >
+{/* MOLDURA DO CONVITE */}
+{project.frameImage && (
+  <img
+    src={project.frameImage}
+    alt="Moldura do convite"
+    draggable={false}
+    style={{
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      objectFit: 'fill',
+      pointerEvents: 'none',
+      zIndex: 0,
+    }}
+  />
+)}
+
           {canvasItems.map(([id, value, defaultSize]) => {
+            {project.frameImage && (
+  <img
+    src={project.frameImage}
+    alt="Moldura do convite"
+    draggable={false}
+    style={{
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      objectFit: 'fill',
+      pointerEvents: 'none',
+      zIndex: 0,
+    }}
+  />
+)}
             const position =
               project.layout?.[id] || defaultPositions[id]
 
@@ -588,32 +791,18 @@ if (whatsappWindow) {
             <div style={styles.giftList}>
               {(project.giftSuggestions || []).map((gift) => (
                 <div key={gift.id} style={styles.giftItem}>
-                  <span
-                    aria-hidden="true"
-                    style={styles.giftItemIcon}
-                  >
+                  <span aria-hidden="true" style={styles.giftItemIcon}>
                     🎀
                   </span>
 
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <strong style={styles.giftName}>
-                      {gift.name}
+                      {gift.category}
                     </strong>
 
-                    {gift.url ? (
-                      <a
-                        href={gift.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={styles.link}
-                      >
-                        Ver sugestão na loja ↗
-                      </a>
-                    ) : (
-                      <span style={styles.giftNoLink}>
-                        Sugestão de presente
-                      </span>
-                    )}
+                    <span style={styles.giftNoLink}>
+                      {gift.detail}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -621,110 +810,200 @@ if (whatsappWindow) {
           </section>
         )}
 
-        {/* PIX DO ANFITRIÃO: SOMENTE QUANDO APROVADO */}
-        {project.pixApproved &&
-          project.pixKey &&
-          project.pixBeneficiary &&
-          project.pixCity && (
-            <section
-              style={styles.pixSection}
-              aria-labelledby="pix-title"
-            >
-              <div style={styles.pixHeading}>
-                <span aria-hidden="true" style={styles.pixEmoji}>
-                  💜
-                </span>
+        {/* LISTA DE PRESENTES CADASTRADA PELO ANFITRIÃO */}
+        {registryItems.length > 0 && (
+          <section style={styles.giftsSection}>
+            <div style={styles.giftsHeading}>
+              <span style={styles.giftEmoji}>🎁</span>
 
-                <div>
-                  <h2 id="pix-title" style={styles.sectionTitle}>
-                    Presenteie pelo PIX
-                  </h2>
+              <div>
+                <h2 style={styles.sectionTitle}>
+                  Lista de Presentes
+                </h2>
 
-                  <p style={styles.giftsIntro}>
-                    Se desejar, você pode enviar um presente pelo PIX.
-                  </p>
-                </div>
+                <p style={styles.giftsIntro}>
+                  Escolha um presente na confirmação de presença.
+                  Os presentes já escolhidos ficam indisponíveis.
+                </p>
               </div>
+            </div>
 
-              <div style={styles.pixContent}>
-                {pixQrCode ? (
-                  <img
-                    src={pixQrCode}
-                    alt="QR Code PIX do anfitrião"
-                    style={styles.qrImage}
-                  />
-                ) : pixError ? (
-                  <p role="alert" style={styles.pixError}>
-                    {pixError}
-                  </p>
-                ) : (
-                  <p style={styles.giftsIntro}>
-                    Preparando o QR Code PIX...
-                  </p>
-                )}
+            <div style={styles.giftList}>
+             
+{registryItems.map((gift) => {
+  const reservado = reservedGiftIds.includes(gift.id)
+  const selecionado = selectedGiftId === gift.id
 
-                <div style={styles.pixBeneficiaryBox}>
-                  <span style={styles.pixLabel}>
-                    Beneficiário
-                  </span>
+  return (
+    <div
+      key={gift.id}
+      style={{
+        ...styles.giftItem,
+        border: selecionado
+          ? '2px solid #8064a9'
+          : '1px solid #eee4f4',
+        background: selecionado ? '#f5effb' : '#fff',
+      }}
+    >
+      {gift.image_url && (
+        <img
+          src={gift.image_url}
+          alt={gift.name}
+          style={styles.giftImage}
+        />
+      )}
 
-                  <strong style={styles.pixBeneficiary}>
-                    {project.pixBeneficiary}
-                  </strong>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <strong style={styles.giftName}>
+          {gift.name}
+        </strong>
 
-                  <span style={styles.pixLabel}>
-                    Chave PIX ({project.pixKeyType || 'chave'})
-                  </span>
+        {gift.store_name && (
+          <span style={styles.giftNoLink}>
+            Loja: {gift.store_name}
+          </span>
+        )}
 
-                  <span style={styles.pixKeyText}>
-                    {project.pixKey}
-                  </span>
+        {gift.store_url && (
+          <a
+            href={gift.store_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={styles.link}
+          >
+            Ver presente na loja ↗
+          </a>
+        )}
 
-                  <p style={styles.pixNote}>
-                    O valor fica a seu critério. Informe o valor no
-                    aplicativo do seu banco antes de concluir o pagamento.
-                  </p>
-                </div>
+        <span
+          style={{
+            display: 'block',
+            marginTop: 7,
+            marginBottom: 9,
+            fontSize: 12,
+            color: reservado ? '#b42318' : '#27834b',
+            fontWeight: 700,
+          }}
+        >
+          {reservado
+            ? 'Já escolhido'
+            : selecionado
+              ? 'Presente selecionado'
+              : 'Disponível'}
+        </span>
 
-                <label
-                  htmlFor="pix-copy-code"
-                  style={styles.pixLabel}
-                >
-                  PIX Copia e Cola
-                </label>
+        <button
+          type="button"
+          disabled={reservado}
+          onClick={() => {
+            setSelectedGiftId(gift.id)
+            setGiftPreference('list')
+            setConfirmationError('')
+          }}
+          style={{
+            ...styles.giftSelectButton,
+            background: selecionado ? '#5e427f' : '#8064a9',
+            opacity: reservado ? 0.5 : 1,
+            cursor: reservado ? 'not-allowed' : 'pointer',
+          }}
+        >
+          {reservado
+            ? 'Indisponível'
+            : selecionado
+              ? '✓ Presente escolhido'
+              : 'Escolher este presente'}
+        </button>
+      </div>
+    </div>
+  )
+})}
 
-                <textarea
-                  id="pix-copy-code"
-                  readOnly
-                  value={pixPayload}
-                  placeholder="O código PIX será exibido aqui."
-                  style={styles.pixTextarea}
-                />
+            </div>
+          </section>
+        )}
 
-                <button
-                  type="button"
-                  onClick={copyPixCode}
-                  disabled={!pixPayload}
-                  style={styles.pixCopyButton}
-                >
-                  {pixCopied
-                    ? 'Código copiado!'
-                    : 'Copiar código PIX'}
-                </button>
+      {/* PIX DO ANFITRIÃO: SOMENTE QUANDO APROVADO */}
+{pixAvailable && (
+  <section
+    style={styles.pixSection}
+    aria-labelledby="pix-title"
+  >
+    <div style={styles.pixHeading}>
+      <span aria-hidden="true" style={styles.pixEmoji}>
+        💜
+      </span>
 
-                {pixError && (
-                  <p role="alert" style={styles.pixError}>
-                    {pixError}
-                  </p>
-                )}
+      <div>
+        <h2 id="pix-title" style={styles.sectionTitle}>
+          Presenteie pelo PIX
+        </h2>
 
-                <small style={styles.pixDisclaimer}>
-                  Confira o nome do beneficiário exibido pelo seu banco
-                  antes de confirmar qualquer transferência.
-                </small>
-              </div>
-            </section>
-          )}
+        <p style={styles.giftsIntro}>
+          Se desejar, seus convidados poderão enviar um presente diretamente pelo PIX.
+        </p>
+      </div>
+    </div>
+
+    
+<div style={styles.pixContent}>
+  <h3 style={styles.pixLabel}>
+    QR Code do PIX
+  </h3>
+
+  <p style={styles.giftsIntro}>
+    Faça a leitura do código pelo aplicativo do banco.
+  </p>
+
+  {pixQrCode ? (
+    <img
+      src={pixQrCode}
+      alt="QR Code PIX"
+      style={styles.qrImage}
+    />
+  ) : (
+    <p style={styles.giftsIntro}>
+      {pixError || 'Preparando o QR Code PIX...'}
+    </p>
+  )}
+
+  <label
+    htmlFor="pix-copy-code"
+    style={styles.pixLabel}
+  >
+    Código PIX copia e cola
+  </label>
+
+  <textarea
+    id="pix-copy-code"
+    readOnly
+    value={pixPayload}
+    placeholder="Preparando código PIX..."
+    style={styles.pixTextarea}
+  />
+
+  <button
+    type="button"
+    onClick={copyPixCode}
+    disabled={!pixPayload}
+    style={{
+      ...styles.pixCopyButton,
+      opacity: pixPayload ? 1 : 0.5,
+    }}
+  >
+    {pixCopied
+      ? 'Código copiado!'
+      : '📋 Copiar código PIX'}
+  </button>
+
+  {pixError && (
+    <p role="alert" style={styles.pixError}>
+      {pixError}
+    </p>
+  )}
+</div>
+
+  </section>
+)}
 
         {/* CONFIRMAÇÃO DE PRESENÇA */}
         <section style={styles.rsvp}>
@@ -741,7 +1020,6 @@ if (whatsappWindow) {
             <div style={styles.successMessage}>
               <h3>Resposta registrada! 💜</h3>
               <p>{confirmationMessage}</p>
-
             </div>
           ) : (
             <form
@@ -790,30 +1068,138 @@ if (whatsappWindow) {
                 Cada número de celular pode responder uma única vez a este convite.
               </small>
 
-              <label htmlFor="companions">
-                Quantidade de acompanhantes
-              </label>
+              {/* ACOMPANHANTES */}
+              {project.allowCompanions && maxCompanions > 0 ? (
+                <>
+                  <label htmlFor="companions">
+                    Quantidade de acompanhantes
+                  </label>
 
-              <input
-                id="companions"
-                type="number"
-                min="0"
-                max={maxCompanions}
-                value={companions}
-                disabled={maxCompanions === 0}
-                onChange={(event) => {
-                  const value = Number(event.target.value) || 0
+                  <input
+                    id="companions"
+                    type="number"
+                    min="0"
+                    max={maxCompanions}
+                    value={companions}
+                    onChange={(event) => {
+                      const value = Number(event.target.value) || 0
 
-                  setCompanions(
-                    Math.max(0, Math.min(maxCompanions, value))
-                  )
-                }}
-                style={styles.input}
-              />
+                      setCompanions(
+                        Math.max(0, Math.min(maxCompanions, value))
+                      )
+                    }}
+                    style={styles.input}
+                  />
 
-              <small style={styles.companionsInfo}>
-                Limite: {maxCompanions} acompanhante(s).
-              </small>
+                  <small style={styles.companionsInfo}>
+                    Você poderá levar até {maxCompanions} acompanhante(s).
+                  </small>
+                </>
+              ) : (
+                <p style={styles.companionsInfo}>
+                  Este convite não permite acompanhantes.
+                </p>
+              )}
+
+              {/* ESCOLHA DO PRESENTE */}
+              <div style={styles.giftChoiceSection}>
+                <strong style={styles.giftChoiceTitle}>
+                  Como deseja presentear?
+                </strong>
+
+                <label style={styles.giftChoice}>
+                  <input
+                    type="radio"
+                    name="giftPreference"
+                    value="surprise"
+                    checked={giftPreference === 'surprise'}
+                    onChange={() => {
+                      setGiftPreference('surprise')
+                      setSelectedGiftId(null)
+                      setConfirmationError('')
+                    }}
+                  />
+                  <span>
+                    🎁 Presente surpresa
+                  </span>
+                </label>
+
+                {pixAvailable && (
+                  <label style={styles.giftChoice}>
+                    <input
+                      type="radio"
+                      name="giftPreference"
+                      value="pix"
+                      checked={giftPreference === 'pix'}
+                      onChange={() => {
+                        setGiftPreference('pix')
+                        setSelectedGiftId(null)
+                        setConfirmationError('')
+                      }}
+                    />
+                    <span>
+                      💜 Presente PIX
+                    </span>
+                  </label>
+                )}
+
+                {availableGifts.length > 0 && (
+                  <label style={styles.giftChoice}>
+                    <input
+                      type="radio"
+                      name="giftPreference"
+                      value="list"
+                      checked={giftPreference === 'list'}
+                      onChange={() => {
+                        setGiftPreference('list')
+                        setConfirmationError('')
+                      }}
+                    />
+                    <span>
+                      🛍️ Um presente da lista
+                    </span>
+                  </label>
+                )}
+
+                {giftPreference === 'list' && (
+                  <div style={styles.giftSelectContainer}>
+                    <label htmlFor="selected-gift">
+                      Selecione o presente:
+                    </label>
+
+                    <select
+                      id="selected-gift"
+                      value={selectedGiftId || ''}
+                      onChange={(event) => {
+                        setSelectedGiftId(event.target.value || null)
+                        setConfirmationError('')
+                      }}
+                      style={styles.input}
+                    >
+                      <option value="">
+                        Escolha um presente
+                      </option>
+
+                      {availableGifts.map((gift) => (
+                        <option key={gift.id} value={gift.id}>
+                          {gift.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {registryItems.length > 0 &&
+                  availableGifts.length === 0 && (
+                    <small style={styles.companionsInfo}>
+                      Todos os presentes da lista já foram escolhidos.
+                    </small>
+                  )}
+
+                <small style={styles.companionsInfo}>
+                  A escolha do presente será registrada junto com a confirmação de presença.
+                </small>
+              </div>
 
               {confirmationError && (
                 <p
@@ -902,11 +1288,6 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid #eee',
   },
 
-  section: {
-    padding: '24px clamp(20px, 6vw, 52px)',
-    background: '#fff',
-  },
-
   giftsSection: {
     padding: '26px clamp(20px, 6vw, 52px)',
     background: 'linear-gradient(145deg, #fff 0%, #fbf7ff 100%)',
@@ -959,6 +1340,14 @@ const styles: Record<string, React.CSSProperties> = {
     border: '1px solid #eee4f4',
     borderRadius: 14,
     boxShadow: '0 3px 12px rgba(80,50,100,.04)',
+  },
+
+  giftImage: {
+    width: 76,
+    height: 76,
+    objectFit: 'cover',
+    borderRadius: 10,
+    flexShrink: 0,
   },
 
   giftItemIcon: {
@@ -1126,6 +1515,39 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 10,
     background: '#fff',
     color: '#55466a',
+  },
+
+  giftChoiceSection: {
+    display: 'grid',
+    gap: 8,
+    marginTop: 12,
+    padding: 14,
+    background: '#fbf8fd',
+    border: '1px solid #eee4f4',
+    borderRadius: 12,
+  },
+
+  giftChoiceTitle: {
+    color: '#55466a',
+    marginBottom: 4,
+  },
+
+  giftChoice: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    background: '#fff',
+    border: '1px solid #eee4f4',
+    borderRadius: 10,
+    color: '#55466a',
+    cursor: 'pointer',
+  },
+
+  giftSelectContainer: {
+    display: 'grid',
+    gap: 8,
+    padding: 10,
   },
 
   companionsInfo: {
