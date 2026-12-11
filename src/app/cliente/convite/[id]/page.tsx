@@ -13,10 +13,7 @@ import {
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 
-type Position = {
-  x: number
-  y: number
-}
+type Position = { x: number; y: number }
 
 type Decoration = Position & {
   id: string
@@ -39,6 +36,15 @@ type Gift = {
   store_url?: string | null
   display_order?: number
   is_active?: boolean
+}
+
+type PendingGift = {
+  tempId: string
+  name: string
+  imageFile: File | null
+  imagePreview: string
+  store_name: string | null
+  store_url: string | null
 }
 
 type RSVP = {
@@ -182,7 +188,6 @@ function EditorConviteContent() {
   const [isTemplateMode, setIsTemplateMode] = useState(false)
   const [isUsingTemplate, setIsUsingTemplate] = useState(false)
   const [isModeReady, setIsModeReady] = useState(false)
-
   const [isPreviewMode, setIsPreviewMode] = useState(false)
 
   const [userId, setUserId] = useState('')
@@ -191,15 +196,17 @@ function EditorConviteContent() {
 
   const [content, setContent] = useState<Content>(initialContent)
   const [gifts, setGifts] = useState<Gift[]>([])
-  const [backgrounds, setBackgrounds] = useState<Background[]>([])
+  const [pendingGifts, setPendingGifts] = useState<PendingGift[]>([])
+  const [pendingGiftImageFile, setPendingGiftImageFile] =
+    useState<File | null>(null)
 
+  const [backgrounds, setBackgrounds] = useState<Background[]>([])
   const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([])
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [selectedLibraryCategory, setSelectedLibraryCategory] =
-  useState('Todas')
-
-const [selectedLibraryTheme, setSelectedLibraryTheme] =
-  useState('Todos')
+    useState('Todas')
+  const [selectedLibraryTheme, setSelectedLibraryTheme] =
+    useState('Todos')
 
   const [templates, setTemplates] = useState<InvitationTemplate[]>([])
   const [templatesLoading, setTemplatesLoading] = useState(false)
@@ -279,25 +286,16 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
         return
       }
 
-      const assetsWithUrls = await Promise.all(
-        (assetsData || []).map(async (asset) => {
-          const { data, error: urlError } = await supabase.storage
-            .from('biblioteca')
-            .createSignedUrl(asset.storage_path, 60 * 60)
+      const assetsWithUrls = (assetsData || []).map(asset => {
+        const { data } = supabase.storage
+          .from('biblioteca')
+          .getPublicUrl(asset.storage_path)
 
-          if (urlError) {
-            console.error(
-              'Erro ao gerar URL do material:',
-              urlError
-            )
-          }
-
-          return {
-            ...asset,
-            image_url: data?.signedUrl || '',
-          }
-        })
-      )
+        return {
+          ...asset,
+          image_url: data.publicUrl || '',
+        }
+      })
 
       setLibraryAssets(assetsWithUrls)
     } finally {
@@ -309,25 +307,14 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     async (path: string): Promise<string> => {
       if (!path) return ''
 
-      const { data, error } = await supabase.storage
+      const { data } = supabase.storage
         .from('biblioteca')
-        .createSignedUrl(path, 60 * 60)
+        .getPublicUrl(path)
 
-      if (error) {
-        console.error(
-          'Erro ao renovar URL do material:',
-          error
-        )
-        return ''
-      }
-
-      return data?.signedUrl || ''
+      return data.publicUrl || ''
     },
     [supabase]
   )
-
-
-
 
   function applyLibraryAsset(asset: LibraryAsset) {
     const category = asset.category.trim().toLowerCase()
@@ -365,66 +352,134 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     setLoading(true)
     setError('')
 
-    const { data: authData, error: authError } =
-      await supabase.auth.getUser()
+    try {
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser()
 
-    if (authError || !authData.user) {
-      router.replace('/login')
-      return
-    }
-
-    setUserId(authData.user.id)
-
-    await Promise.all([
-      loadTemplates(),
-      loadLibraryAssets(),
-    ])
-
-    if (isTemplateMode) {
-      const { data: isAdmin, error: adminError } =
-        await supabase.rpc('is_admin')
-
-      if (adminError || !isAdmin) {
-        setError('Apenas administradores podem criar templates.')
-        setLoading(false)
+      if (authError || !authData.user) {
+        router.replace('/login')
         return
       }
-    }
 
-    const { data: backgroundData } = await supabase
-      .from('background_library')
-      .select('id, name, image_url, category')
-      .eq('is_published', true)
-      .order('created_at', { ascending: false })
+      setUserId(authData.user.id)
 
-    setBackgrounds(backgroundData || [])
+      await Promise.all([loadTemplates(), loadLibraryAssets()])
 
-    if ((isTemplateMode || isUsingTemplate || isPreviewMode) && templateId) {
-      const { data: template, error: templateError } = await supabase
-        .from('invitation_templates')
-        .select(
-          'id, name, category, invitation_type, visual_category, description, template_content'
+      if (isTemplateMode) {
+        const { data: isAdmin, error: adminError } =
+          await supabase.rpc('is_admin')
+
+        if (adminError || !isAdmin) {
+          setError('Apenas administradores podem criar templates.')
+          return
+        }
+      }
+
+      const { data: backgroundData } = await supabase
+        .from('background_library')
+        .select('id, name, image_url, category')
+        .eq('is_published', true)
+        .order('created_at', { ascending: false })
+
+      setBackgrounds(backgroundData || [])
+
+      if (
+        (isTemplateMode || isUsingTemplate || isPreviewMode) &&
+        templateId
+      ) {
+        const { data: template, error: templateError } = await supabase
+          .from('invitation_templates')
+          .select(
+            'id, name, category, invitation_type, visual_category, description, template_content'
+          )
+          .eq('id', templateId)
+          .maybeSingle()
+
+        if (templateError || !template) {
+          setError(templateError?.message || 'Template não encontrado.')
+          return
+        }
+
+        setTemplateName(template.name)
+        setTemplateInvitationType(template.invitation_type ?? 'Casamento')
+        setTemplateVisualCategory(
+          template.visual_category ?? 'Templates completos'
         )
-        .eq('id', templateId)
-        .maybeSingle()
+        setTemplateDescription(template.description ?? '')
 
-      if (templateError || !template) {
-        setError(templateError?.message || 'Template não encontrado.')
-        setLoading(false)
+        const savedContent =
+          template.template_content as Partial<Content>
+
+        const savedBackgroundImage = savedContent.backgroundAssetPath
+          ? await getLibraryImageUrl(
+              String(savedContent.backgroundAssetPath)
+            )
+          : savedContent.backgroundImage || ''
+
+        const savedFrameImage = savedContent.frameAssetPath
+          ? await getLibraryImageUrl(String(savedContent.frameAssetPath))
+          : savedContent.frameImage || ''
+
+        setContent({
+          ...initialContent,
+          ...savedContent,
+          backgroundImage: savedBackgroundImage,
+          backgroundAssetPath: savedContent.backgroundAssetPath || '',
+          frameImage: savedFrameImage,
+          frameAssetPath: savedContent.frameAssetPath || '',
+          positions: savedContent.positions || {},
+          layout: savedContent.layout || {},
+          fontSizes: savedContent.fontSizes || {},
+          textColors: savedContent.textColors || {},
+          textAlignments: savedContent.textAlignments || {},
+          decorations: savedContent.decorations || [],
+          extraTexts: savedContent.extraTexts || [],
+          giftSuggestions: savedContent.giftSuggestions || [],
+        })
+
+        setInvitationId('')
+        setSlug('')
+        setGifts([])
+        setPendingGifts([])
+        setPendingGiftImageFile(null)
+        setGiftImage('')
         return
       }
 
-      setTemplateName(template.name)
-      setTemplateInvitationType(
-        template.invitation_type ?? 'Casamento'
-      )
-      setTemplateVisualCategory(
-        template.visual_category ?? 'Templates completos'
-      )
-      setTemplateDescription(template.description ?? '')
+      if (isNew) {
+        setContent(initialContent)
+        setInvitationId('')
+        setSlug('')
+        setGifts([])
+        setPendingGifts([])
+        setPendingGiftImageFile(null)
+        setGiftImage('')
+        return
+      }
 
-      const savedContent =
-        template.template_content as Partial<Content>
+      const { data: invitation, error: invitationError } =
+        await supabase
+          .from('invitations')
+          .select(
+            'id, slug, title, public_content, owner_id, is_published'
+          )
+          .eq('id', params.id)
+          .maybeSingle()
+
+      if (invitationError || !invitation) {
+        setError(
+          invitationError?.message ||
+            'Convite não encontrado ou sem acesso.'
+        )
+        return
+      }
+
+      if (invitation.owner_id !== authData.user.id) {
+        setError('Você não tem permissão para editar este convite.')
+        return
+      }
+
+      const savedContent = invitation.public_content || {}
 
       const savedBackgroundImage = savedContent.backgroundAssetPath
         ? await getLibraryImageUrl(
@@ -433,17 +488,17 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
         : savedContent.backgroundImage || ''
 
       const savedFrameImage = savedContent.frameAssetPath
-        ? await getLibraryImageUrl(
-            String(savedContent.frameAssetPath)
-          )
+        ? await getLibraryImageUrl(String(savedContent.frameAssetPath))
         : savedContent.frameImage || ''
+
+      setInvitationId(invitation.id)
+      setSlug(invitation.slug || '')
 
       setContent({
         ...initialContent,
         ...savedContent,
         backgroundImage: savedBackgroundImage,
-        backgroundAssetPath:
-          savedContent.backgroundAssetPath || '',
+        backgroundAssetPath: savedContent.backgroundAssetPath || '',
         frameImage: savedFrameImage,
         frameAssetPath: savedContent.frameAssetPath || '',
         positions: savedContent.positions || {},
@@ -456,82 +511,7 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
         giftSuggestions: savedContent.giftSuggestions || [],
       })
 
-      setInvitationId('')
-      setSlug('')
-      setGifts([])
-      setLoading(false)
-      return
-    }
-
-    if (isNew) {
-      setContent(initialContent)
-      setInvitationId('')
-      setSlug('')
-      setGifts([])
-      setLoading(false)
-      return
-    }
-
-    const { data: invitation, error: invitationError } =
-      await supabase
-        .from('invitations')
-        .select(
-          'id, slug, title, public_content, owner_id, is_published'
-        )
-        .eq('id', params.id)
-        .maybeSingle()
-
-    if (invitationError || !invitation) {
-      setError(
-        invitationError?.message ||
-          'Convite não encontrado ou sem acesso.'
-      )
-      setLoading(false)
-      return
-    }
-
-    if (invitation.owner_id !== authData.user.id) {
-      setError('Você não tem permissão para editar este convite.')
-      setLoading(false)
-      return
-    }
-
-    const savedContent = invitation.public_content || {}
-
-    const savedBackgroundImage = savedContent.backgroundAssetPath
-      ? await getLibraryImageUrl(
-          String(savedContent.backgroundAssetPath)
-        )
-      : savedContent.backgroundImage || ''
-
-    const savedFrameImage = savedContent.frameAssetPath
-      ? await getLibraryImageUrl(
-          String(savedContent.frameAssetPath)
-        )
-      : savedContent.frameImage || ''
-
-    setInvitationId(invitation.id)
-    setSlug(invitation.slug || '')
-
-    setContent({
-      ...initialContent,
-      ...savedContent,
-      backgroundImage: savedBackgroundImage,
-      backgroundAssetPath: savedContent.backgroundAssetPath || '',
-      frameImage: savedFrameImage,
-      frameAssetPath: savedContent.frameAssetPath || '',
-      positions: savedContent.positions || {},
-      layout: savedContent.layout || {},
-      fontSizes: savedContent.fontSizes || {},
-      textColors: savedContent.textColors || {},
-      textAlignments: savedContent.textAlignments || {},
-      decorations: savedContent.decorations || [],
-      extraTexts: savedContent.extraTexts || [],
-      giftSuggestions: savedContent.giftSuggestions || [],
-    })
-
-    const { data: giftData, error: giftLoadError } =
-      await supabase
+      const { data: giftData, error: giftLoadError } = await supabase
         .from('gift_registry_items')
         .select(
           'id, name, image_url, store_name, store_url, display_order, is_active'
@@ -539,14 +519,22 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
         .eq('invitation_id', invitation.id)
         .order('display_order', { ascending: true })
 
-    if (giftLoadError) {
-      setError(
-        `Não foi possível carregar os presentes: ${giftLoadError.message}`
-      )
-    }
+      if (giftLoadError) {
+        setError(
+          `Não foi possível carregar os presentes: ${giftLoadError.message}`
+        )
+      }
 
-    setGifts(giftData || [])
-    setLoading(false)
+      setGifts(giftData || [])
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar o editor.'
+      )
+    } finally {
+      setLoading(false)
+    }
   }, [
     supabase,
     router,
@@ -554,6 +542,7 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     params.id,
     isTemplateMode,
     isUsingTemplate,
+    isPreviewMode,
     templateId,
     loadTemplates,
     loadLibraryAssets,
@@ -588,7 +577,7 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     }))
   }
 
-    function applyTemplate(template: InvitationTemplate) {
+  function applyTemplate(template: InvitationTemplate) {
     const saved = template.template_content || {}
 
     const backgroundAsset = libraryAssets.find(
@@ -602,23 +591,18 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     setContent(current => ({
       ...current,
       ...saved,
-
       backgroundImage:
         backgroundAsset?.image_url ||
         saved.backgroundImage ||
         current.backgroundImage,
-
       backgroundAssetPath:
         saved.backgroundAssetPath ?? current.backgroundAssetPath,
-
       frameImage:
         frameAsset?.image_url ||
         saved.frameImage ||
         current.frameImage,
-
       frameAssetPath:
         saved.frameAssetPath ?? current.frameAssetPath,
-
       positions: saved.positions ?? current.positions,
       layout: saved.layout ?? current.layout,
       fontSizes: saved.fontSizes ?? current.fontSizes,
@@ -760,9 +744,7 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
   function removeDecoration(id: string) {
     setContent(current => ({
       ...current,
-      decorations: current.decorations.filter(
-        item => item.id !== id
-      ),
+      decorations: current.decorations.filter(item => item.id !== id),
     }))
 
     setSelectedDecoration('')
@@ -793,9 +775,7 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
   function removeExtraText(id: string) {
     setContent(current => ({
       ...current,
-      extraTexts: current.extraTexts.filter(
-        item => item.id !== id
-      ),
+      extraTexts: current.extraTexts.filter(item => item.id !== id),
     }))
 
     setSelectedExtra('')
@@ -807,18 +787,14 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
       return
     }
 
-    if (isTemplateMode) {
-      const { data: isAdmin, error: adminError } =
-        await supabase.rpc('is_admin')
-
-      if (adminError || !isAdmin) {
-        setError('Apenas administradores podem salvar templates.')
-        return
-      }
-    }
-
     if (!isTemplateMode && !content.name.trim()) {
       setError('Informe o nome do evento antes de salvar.')
+      setActiveTab('dados')
+      return
+    }
+
+    if (isTemplateMode && !templateName.trim()) {
+      setError('Informe o nome do template.')
       setActiveTab('dados')
       return
     }
@@ -827,215 +803,348 @@ const [selectedLibraryTheme, setSelectedLibraryTheme] =
     setError('')
     setSuccess('')
 
-    const nextContent = {
-      ...content,
-      name: content.name.trim(),
-      title: content.name.trim(),
-    }
+    try {
+      if (isTemplateMode) {
+        const { data: isAdmin, error: adminError } =
+          await supabase.rpc('is_admin')
 
-    if (isTemplateMode) {
-      if (!templateName.trim()) {
-        setError('Informe o nome do template.')
-        setActiveTab('dados')
-        setSaving(false)
+        if (adminError || !isAdmin) {
+          throw new Error(
+            'Apenas administradores podem salvar templates.'
+          )
+        }
+
+        const nextContent = {
+          ...content,
+          name: content.name.trim(),
+          title: content.name.trim(),
+        }
+
+        const templateData = {
+          name: templateName.trim(),
+          category: templateVisualCategory,
+          invitation_type: templateInvitationType,
+          visual_category: templateVisualCategory,
+          description: templateDescription.trim() || null,
+          template_content: nextContent,
+        }
+
+        if (templateId) {
+          const { error: templateError } = await supabase
+            .from('invitation_templates')
+            .update(templateData)
+            .eq('id', templateId)
+
+          if (templateError) throw templateError
+
+          setSuccess('Template atualizado com sucesso!')
+        } else {
+          const { data, error: templateError } = await supabase
+            .from('invitation_templates')
+            .insert({
+              ...templateData,
+              is_active: true,
+            })
+            .select('id')
+            .single()
+
+          if (templateError || !data) {
+            throw new Error(
+              templateError?.message ||
+                'Não foi possível salvar o template.'
+            )
+          }
+
+          setTemplateId(data.id)
+          setSuccess('Template salvo com sucesso!')
+        }
+
+        setContent(nextContent)
         return
       }
 
-      const templateData = {
-        name: templateName.trim(),
-        category: templateVisualCategory,
-        invitation_type: templateInvitationType,
-        visual_category: templateVisualCategory,
-        description: templateDescription.trim() || null,
-        template_content: nextContent,
+      const title = content.name.trim()
+
+      const nextContent = {
+        ...content,
+        name: title,
+        title,
       }
 
-      if (templateId) {
-        const { error: templateError } = await supabase
-          .from('invitation_templates')
-          .update(templateData)
-          .eq('id', templateId)
+      const safeSlug =
+        slug ||
+        `${title
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')}-${Date.now().toString().slice(-5)}`
 
-        if (templateError) {
-          setError(templateError.message)
-          setSaving(false)
-          return
+      let targetInvitationId = invitationId
+      let createdInvitation = false
+
+      if (targetInvitationId) {
+        const updateData: Record<string, unknown> = {
+          title,
+          public_content: nextContent,
         }
 
-        setSuccess('Template atualizado com sucesso!')
+        if (publish) updateData.is_published = true
+
+        const { error: updateError } = await supabase
+          .from('invitations')
+          .update(updateData)
+          .eq('id', targetInvitationId)
+          .eq('owner_id', userId)
+
+        if (updateError) throw updateError
       } else {
-        const { data, error: templateError } = await supabase
-          .from('invitation_templates')
+        const { data, error: insertError } = await supabase
+          .from('invitations')
           .insert({
-            ...templateData,
-            is_active: true,
+            owner_id: userId,
+            title,
+            slug: safeSlug,
+            public_content: nextContent,
+            is_published: publish,
           })
-          .select('id')
+          .select('id, slug')
           .single()
 
-        if (templateError || !data) {
-          setError(
-            templateError?.message ||
-              'Não foi possível salvar o template.'
+        if (insertError || !data) {
+          const errorMessage = insertError?.message || ''
+
+          if (
+            errorMessage.includes('limite do plano Convite Único')
+          ) {
+            throw new Error(
+              'Você já utilizou seu convite do plano Convite Único. Para criar outro, será necessário contratar outro plano.'
+            )
+          }
+
+          throw new Error(
+            errorMessage || 'Não foi possível criar o convite.'
           )
-          setSaving(false)
-          return
         }
 
-        setTemplateId(data.id)
-        setSuccess('Template salvo com sucesso!')
+        targetInvitationId = data.id
+        createdInvitation = true
+
+        setInvitationId(data.id)
+        setSlug(data.slug)
+      }
+
+      // Salva os presentes adicionados antes da criação do convite.
+      let nextOrder = gifts.length
+
+      for (const pendingGift of pendingGifts) {
+        let imageUrl: string | null = null
+
+        if (pendingGift.imageFile) {
+          const file = pendingGift.imageFile
+
+          const safeName = file.name
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9._-]/g, '-')
+
+          const filePath =
+            `${userId}/${targetInvitationId}/${Date.now()}-${safeName}`
+
+          const { error: uploadError } = await supabase.storage
+            .from('gift-images')
+            .upload(filePath, file, {
+              contentType: file.type,
+              upsert: false,
+            })
+
+          if (uploadError) {
+            throw new Error(
+              `Erro ao enviar a foto de "${pendingGift.name}": ${uploadError.message}`
+            )
+          }
+
+          const { data: publicData } = supabase.storage
+            .from('gift-images')
+            .getPublicUrl(filePath)
+
+          imageUrl = publicData.publicUrl
+        }
+
+        const { data: savedGift, error: giftError } =
+          await supabase
+            .from('gift_registry_items')
+            .insert({
+              invitation_id: targetInvitationId,
+              name: pendingGift.name,
+              image_url: imageUrl,
+              store_name: pendingGift.store_name,
+              store_url: pendingGift.store_url,
+              display_order: nextOrder,
+              is_active: true,
+            })
+            .select(
+              'id, name, image_url, store_name, store_url, display_order, is_active'
+            )
+            .single()
+
+        if (giftError || !savedGift) {
+          throw new Error(
+            `O convite foi salvo, mas o presente "${pendingGift.name}" não foi salvo: ${
+              giftError?.message || 'Erro desconhecido.'
+            }`
+          )
+        }
+
+        setGifts(current => [...current, savedGift])
+
+        setPendingGifts(current =>
+          current.filter(item => item.tempId !== pendingGift.tempId)
+        )
+
+        if (pendingGift.imagePreview.startsWith('blob:')) {
+          URL.revokeObjectURL(pendingGift.imagePreview)
+        }
+
+        nextOrder++
       }
 
       setContent(nextContent)
-      setSaving(false)
-      return
-    }
 
-    const title = content.name.trim()
-
-    const safeSlug =
-      slug ||
-      `${title
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')}-${Date.now().toString().slice(-5)}`
-
-    if (invitationId) {
-      const updateData: Record<string, unknown> = {
-        title,
-        public_content: nextContent,
-      }
-
-      if (publish) updateData.is_published = true
-
-      const { error: updateError } = await supabase
-        .from('invitations')
-        .update(updateData)
-        .eq('id', invitationId)
-        .eq('owner_id', userId)
-
-      if (updateError) {
-        setError(updateError.message)
-        setSaving(false)
-        return
-      }
-    } else {
-      const { data, error: insertError } = await supabase
-        .from('invitations')
-        .insert({
-          owner_id: userId,
-          title,
-          slug: safeSlug,
-          public_content: nextContent,
-          is_published: publish,
-        })
-        .select('id, slug')
-        .single()
-
-     
-if (insertError || !data) {
-  const errorMessage = insertError?.message || ''
-
-  if (errorMessage.includes('limite do plano Convite Único')) {
-    setError(
-      'Você já utilizou seu convite do plano Convite Único. Para criar outro, será necessário contratar outro plano.'
-    )
-  } else {
-    setError(
-      errorMessage || 'Não foi possível criar o convite.'
-    )
-  }
-
-  setSaving(false)
-  return
-}
-
-
-      setInvitationId(data.id)
-      setSlug(data.slug)
-      router.replace(`/cliente/convite/${data.id}`)
-    }
-
-    setContent(nextContent)
-
-    setSuccess(
-      publish
-        ? 'Convite publicado com sucesso!'
-        : 'Convite salvo com sucesso!'
-    )
-
-    setSaving(false)
-  }
-
-  async function uploadGiftImage(file: File | undefined) {
-    if (!file) return
-
-    if (!file.type.startsWith('image/')) {
-      setError('Selecione um arquivo de imagem.')
-      return
-    }
-
-    if (!userId || !invitationId) {
-      setError('Salve o convite antes de enviar a foto.')
-      return
-    }
-
-    if (file.size > 50 * 1024 * 1024) {
-      setError('A imagem deve ter no máximo 50 MB.')
-      return
-    }
-
-    setUploadingGiftImage(true)
-    setError('')
-    setSuccess('')
-
-    try {
-      const safeName = file.name
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9._-]/g, '-')
-
-      const filePath =
-        `${userId}/${invitationId}/${Date.now()}-${safeName}`
-
-      const { error: uploadError } = await supabase.storage
-        .from('gift-images')
-        .upload(filePath, file, {
-          contentType: file.type,
-          upsert: false,
-        })
-
-      if (uploadError) throw uploadError
-
-      const { data } = supabase.storage
-        .from('gift-images')
-        .getPublicUrl(filePath)
-
-      setGiftImage(data.publicUrl)
       setSuccess(
-        'Foto enviada! Agora você pode adicionar o presente.'
+        publish
+          ? 'Convite publicado com sucesso!'
+          : 'Convite salvo com sucesso!'
       )
+
+      // Só muda de página depois que todos os presentes forem salvos.
+      if (createdInvitation) {
+        router.replace(`/cliente/convite/${targetInvitationId}`)
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Não foi possível enviar a imagem.'
+          : 'Ocorreu um erro ao salvar.'
       )
     } finally {
-      setUploadingGiftImage(false)
+      setSaving(false)
     }
   }
 
+ async function uploadGiftImage(file: File | undefined) {
+  if (!file) return
+
+  if (!file.type.startsWith('image/')) {
+    setError('Selecione um arquivo de imagem.')
+    return
+  }
+
+  if (file.size > 50 * 1024 * 1024) {
+    setError('A imagem deve ter no máximo 50 MB.')
+    return
+  }
+
+  setError('')
+  setSuccess('')
+
+  // Convite ainda não salvo
+  if (!invitationId) {
+    try {
+      const previewUrl = URL.createObjectURL(file)
+
+      setPendingGiftImageFile(file)
+      setGiftImage(previewUrl)
+
+      setSuccess('Foto selecionada! Ela será enviada quando você salvar o convite.')
+    } catch (err) {
+      console.error('Erro ao criar pré-visualização:', err)
+      setError('Não foi possível exibir a imagem selecionada.')
+    }
+
+    return
+  }
+
+  if (!userId) {
+    setError('Faça login novamente para enviar a foto.')
+    return
+  }
+
+  setUploadingGiftImage(true)
+
+  try {
+    const safeName = file.name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9._-]/g, '-')
+
+    const filePath =
+      `${userId}/${invitationId}/${Date.now()}-${safeName}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('gift-images')
+      .upload(filePath, file, {
+        contentType: file.type,
+        upsert: false,
+      })
+
+    if (uploadError) throw uploadError
+
+    const { data } = supabase.storage
+      .from('gift-images')
+      .getPublicUrl(filePath)
+
+    setGiftImage(data.publicUrl)
+    setPendingGiftImageFile(null)
+
+    setSuccess('Foto enviada! Agora você pode adicionar o presente.')
+  } catch (err) {
+    console.error('Erro ao enviar imagem:', err)
+
+    setError(
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível enviar a imagem.'
+    )
+  } finally {
+    setUploadingGiftImage(false)
+  }
+}
+
   async function addGift() {
-    if (!invitationId) {
-      setError('Salve o convite antes de adicionar presentes.')
+    if (!giftName.trim()) {
+      setError('Informe o nome do presente.')
       return
     }
 
-    if (!giftName.trim()) {
-      setError('Informe o nome do presente.')
+    if (uploadingGiftImage) {
+      setError('Aguarde o envio da imagem terminar.')
+      return
+    }
+
+    // Convite novo: guarda o presente temporariamente.
+    if (!invitationId) {
+      const newGift: PendingGift = {
+        tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: giftName.trim(),
+        imageFile: pendingGiftImageFile,
+        imagePreview: giftImage,
+        store_name: giftStore.trim() || null,
+        store_url: giftUrl.trim() || null,
+      }
+
+      setPendingGifts(current => [...current, newGift])
+
+      setGiftName('')
+      setGiftImage('')
+      setPendingGiftImageFile(null)
+      setGiftStore('')
+      setGiftUrl('')
+
+      setSuccess(
+        'Presente adicionado! Ele será salvo junto com o convite.'
+      )
+      setError('')
       return
     }
 
@@ -1055,17 +1164,25 @@ if (insertError || !data) {
       )
       .single()
 
-    if (giftError) {
-      setError(giftError.message)
+    if (giftError || !data) {
+      setError(
+        giftError?.message || 'Não foi possível adicionar o presente.'
+      )
       return
+    }
+
+    if (giftImage.startsWith('blob:')) {
+      URL.revokeObjectURL(giftImage)
     }
 
     setGifts(current => [...current, data])
     setGiftName('')
     setGiftImage('')
+    setPendingGiftImageFile(null)
     setGiftStore('')
     setGiftUrl('')
     setSuccess('Presente adicionado.')
+    setError('')
   }
 
   async function deleteGift(id: string) {
@@ -1080,8 +1197,18 @@ if (insertError || !data) {
       return
     }
 
-    setGifts(current =>
-      current.filter(gift => gift.id !== id)
+    setGifts(current => current.filter(gift => gift.id !== id))
+  }
+
+  function deletePendingGift(tempId: string) {
+    const gift = pendingGifts.find(item => item.tempId === tempId)
+
+    if (gift?.imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(gift.imagePreview)
+    }
+
+    setPendingGifts(current =>
+      current.filter(item => item.tempId !== tempId)
     )
   }
 
@@ -1232,21 +1359,17 @@ if (insertError || !data) {
       template.invitation_type === selectedInvitationType
   )
 
- const filteredLibraryAssets = libraryAssets.filter(asset => {
-  const matchesCategory =
-    selectedLibraryCategory === 'Todas' ||
-    asset.category === selectedLibraryCategory
+  const filteredLibraryAssets = libraryAssets.filter(asset => {
+    const matchesCategory =
+      selectedLibraryCategory === 'Todas' ||
+      asset.category === selectedLibraryCategory
 
-  const matchesTheme =
-    selectedLibraryTheme === 'Todos' ||
-    asset.theme === selectedLibraryTheme
+    const matchesTheme =
+      selectedLibraryTheme === 'Todos' ||
+      asset.theme === selectedLibraryTheme
 
-  return matchesCategory && matchesTheme
-})
-
-
-
-
+    return matchesCategory && matchesTheme
+  })
 
   const libraryCategories = Array.from(
     new Set(
@@ -1257,17 +1380,17 @@ if (insertError || !data) {
   )
 
   const libraryThemes = [
-  "Casamento",
-  "Festa de 15 anos",
-  "Chá de bebê",
-  "Aniversário infantil",
-  "Aniversário adulto",
-  "Formatura",
-  "Batizado",
-  "Chá revelação",
-  "Eventos especiais",
-  "Outros",
-]
+    'Casamento',
+    'Festa de 15 anos',
+    'Chá de bebê',
+    'Aniversário infantil',
+    'Aniversário adulto',
+    'Formatura',
+    'Batizado',
+    'Chá revelação',
+    'Eventos especiais',
+    'Outros',
+  ]
 
   const styles: Record<string, CSSProperties> = {
     page: {
@@ -1411,19 +1534,19 @@ if (insertError || !data) {
           </button>
 
           {!isPreviewMode && (
-  <button
-    type="button"
-    style={styles.button}
-    disabled={saving}
-    onClick={() => saveInvitation(false)}
-  >
-    {saving
-      ? 'Salvando...'
-      : isTemplateMode
-        ? 'Salvar template'
-        : 'Salvar alterações'}
-  </button>
-)}
+            <button
+              type="button"
+              style={styles.button}
+              disabled={saving}
+              onClick={() => saveInvitation(false)}
+            >
+              {saving
+                ? 'Salvando...'
+                : isTemplateMode
+                  ? 'Salvar template'
+                  : 'Salvar alterações'}
+            </button>
+          )}
 
           {!isTemplateMode && (
             <button
@@ -1488,9 +1611,7 @@ if (insertError || !data) {
                   key={id}
                   type="button"
                   style={
-                    activeTab === id
-                      ? styles.selectedTab
-                      : styles.tab
+                    activeTab === id ? styles.selectedTab : styles.tab
                   }
                   onClick={() => setActiveTab(id)}
                 >
@@ -1507,10 +1628,7 @@ if (insertError || !data) {
                       Informações do template
                     </h3>
 
-                    <label style={styles.label}>
-                      Nome do template
-                    </label>
-
+                    <label style={styles.label}>Nome do template</label>
                     <input
                       style={styles.input}
                       value={templateName}
@@ -1518,10 +1636,7 @@ if (insertError || !data) {
                       placeholder="Ex.: Casamento elegante"
                     />
 
-                    <label style={styles.label}>
-                      Tipo de convite
-                    </label>
-
+                    <label style={styles.label}>Tipo de convite</label>
                     <select
                       style={styles.input}
                       value={templateInvitationType}
@@ -1538,10 +1653,7 @@ if (insertError || !data) {
                       <option value="Outros">Outros</option>
                     </select>
 
-                    <label style={styles.label}>
-                      Categoria visual
-                    </label>
-
+                    <label style={styles.label}>Categoria visual</label>
                     <select
                       style={styles.input}
                       value={templateVisualCategory}
@@ -1558,7 +1670,6 @@ if (insertError || !data) {
                     </select>
 
                     <label style={styles.label}>Descrição</label>
-
                     <textarea
                       style={{
                         ...styles.input,
@@ -1584,9 +1695,7 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.name}
-                  onChange={e =>
-                    updateContent('name', e.target.value)
-                  }
+                  onChange={e => updateContent('name', e.target.value)}
                   placeholder="Ex.: Aniversário da Maria"
                 />
 
@@ -1594,9 +1703,7 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.date}
-                  onChange={e =>
-                    updateContent('date', e.target.value)
-                  }
+                  onChange={e => updateContent('date', e.target.value)}
                   placeholder="Ex.: 20 de dezembro"
                 />
 
@@ -1604,9 +1711,7 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.time}
-                  onChange={e =>
-                    updateContent('time', e.target.value)
-                  }
+                  onChange={e => updateContent('time', e.target.value)}
                   placeholder="Ex.: 16 horas"
                 />
 
@@ -1614,9 +1719,7 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.location}
-                  onChange={e =>
-                    updateContent('location', e.target.value)
-                  }
+                  onChange={e => updateContent('location', e.target.value)}
                   placeholder="Nome do local"
                 />
 
@@ -1624,9 +1727,7 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.address}
-                  onChange={e =>
-                    updateContent('address', e.target.value)
-                  }
+                  onChange={e => updateContent('address', e.target.value)}
                   placeholder="Endereço completo"
                 />
 
@@ -1634,16 +1735,11 @@ if (insertError || !data) {
                 <input
                   style={styles.input}
                   value={content.mapsUrl}
-                  onChange={e =>
-                    updateContent('mapsUrl', e.target.value)
-                  }
+                  onChange={e => updateContent('mapsUrl', e.target.value)}
                   placeholder="https://maps.google.com/..."
                 />
 
-                <label style={styles.label}>
-                  Mensagem do convite
-                </label>
-
+                <label style={styles.label}>Mensagem do convite</label>
                 <textarea
                   style={{
                     ...styles.input,
@@ -1651,16 +1747,11 @@ if (insertError || !data) {
                     resize: 'vertical',
                   }}
                   value={content.message}
-                  onChange={e =>
-                    updateContent('message', e.target.value)
-                  }
+                  onChange={e => updateContent('message', e.target.value)}
                   placeholder="Escreva uma mensagem especial..."
                 />
 
-                <label style={styles.label}>
-                  WhatsApp para contato
-                </label>
-
+                <label style={styles.label}>WhatsApp para contato</label>
                 <input
                   style={styles.input}
                   value={content.hostWhatsapp}
@@ -1694,7 +1785,6 @@ if (insertError || !data) {
                     <label style={styles.label}>
                       Máximo de acompanhantes
                     </label>
-
                     <input
                       style={styles.input}
                       type="number"
@@ -1719,7 +1809,6 @@ if (insertError || !data) {
                   Aparência do convite
                 </h3>
 
-
                 <label style={styles.label}>Cor de fundo</label>
                 <input
                   style={{ ...styles.input, height: 45 }}
@@ -1740,10 +1829,7 @@ if (insertError || !data) {
                   }
                 />
 
-                <label style={styles.label}>
-                  Estilo da fonte
-                </label>
-
+                <label style={styles.label}>Estilo da fonte</label>
                 <select
                   style={styles.input}
                   value={content.fontStyle}
@@ -1790,8 +1876,7 @@ if (insertError || !data) {
                       onClick={() => {
                         setContent(current => ({
                           ...current,
-                          backgroundImage:
-                            background.image_url || '',
+                          backgroundImage: background.image_url || '',
                           backgroundAssetPath: '',
                         }))
                       }}
@@ -1799,8 +1884,7 @@ if (insertError || !data) {
                         padding: 5,
                         borderRadius: 8,
                         border:
-                          content.backgroundImage ===
-                          background.image_url
+                          content.backgroundImage === background.image_url
                             ? '3px solid #795548'
                             : '1px solid #ddd',
                         background: 'white',
@@ -1819,9 +1903,7 @@ if (insertError || !data) {
                           }}
                         />
                       ) : (
-                        <div style={{ height: 90 }}>
-                          Sem imagem
-                        </div>
+                        <div style={{ height: 90 }}>Sem imagem</div>
                       )}
 
                       <small>{background.name}</small>
@@ -1833,9 +1915,7 @@ if (insertError || !data) {
 
             {activeTab === 'elementos' && (
               <>
-                <h3 style={styles.subheading}>
-                  Adicionar enfeites
-                </h3>
+                <h3 style={styles.subheading}>Adicionar enfeites</h3>
 
                 <p style={{ fontSize: 13, color: '#77675f' }}>
                   Escolha um símbolo e depois arraste no convite.
@@ -1882,7 +1962,6 @@ if (insertError || !data) {
                 </p>
 
                 <label style={styles.label}>Categoria</label>
-
                 <select
                   style={styles.input}
                   value={selectedLibraryCategory}
@@ -1891,7 +1970,6 @@ if (insertError || !data) {
                   }
                 >
                   <option value="Todas">Todas as categorias</option>
-
                   {libraryCategories.map(category => (
                     <option key={category} value={category}>
                       {category}
@@ -1900,20 +1978,18 @@ if (insertError || !data) {
                 </select>
 
                 <label style={styles.label}>Tema do material</label>
-
-<select
-  style={styles.input}
-  value={selectedLibraryTheme}
-  onChange={e => setSelectedLibraryTheme(e.target.value)}
->
-  <option value="Todos">Todos os temas</option>
-
-  {libraryThemes.map(theme => (
-    <option key={theme} value={theme}>
-      {theme}
-    </option>
-  ))}
-</select>
+                <select
+                  style={styles.input}
+                  value={selectedLibraryTheme}
+                  onChange={e => setSelectedLibraryTheme(e.target.value)}
+                >
+                  <option value="Todos">Todos os temas</option>
+                  {libraryThemes.map(theme => (
+                    <option key={theme} value={theme}>
+                      {theme}
+                    </option>
+                  ))}
+                </select>
 
                 {libraryLoading ? (
                   <p style={{ fontSize: 13 }}>
@@ -1967,8 +2043,6 @@ if (insertError || !data) {
                             Imagem indisponível
                           </div>
                         )}
-
-                       
 
                         <span
                           style={{
@@ -2032,9 +2106,7 @@ if (insertError || !data) {
                   }}
                 />
 
-                <h3 style={styles.subheading}>
-                  Adicionar texto livre
-                </h3>
+                <h3 style={styles.subheading}>Adicionar texto livre</h3>
 
                 <textarea
                   style={{
@@ -2066,10 +2138,7 @@ if (insertError || !data) {
                   Elemento selecionado
                 </h3>
 
-                <label style={styles.label}>
-                  Posição horizontal
-                </label>
-
+                <label style={styles.label}>Posição horizontal</label>
                 <input
                   style={styles.input}
                   type="range"
@@ -2077,17 +2146,11 @@ if (insertError || !data) {
                   max={97}
                   value={selectedPosition.x}
                   onChange={e =>
-                    changeSelectedPosition(
-                      'x',
-                      Number(e.target.value)
-                    )
+                    changeSelectedPosition('x', Number(e.target.value))
                   }
                 />
 
-                <label style={styles.label}>
-                  Posição vertical
-                </label>
-
+                <label style={styles.label}>Posição vertical</label>
                 <input
                   style={styles.input}
                   type="range"
@@ -2095,15 +2158,11 @@ if (insertError || !data) {
                   max={97}
                   value={selectedPosition.y}
                   onChange={e =>
-                    changeSelectedPosition(
-                      'y',
-                      Number(e.target.value)
-                    )
+                    changeSelectedPosition('y', Number(e.target.value))
                   }
                 />
 
                 <label style={styles.label}>Tamanho</label>
-
                 <input
                   style={styles.input}
                   type="range"
@@ -2120,7 +2179,6 @@ if (insertError || !data) {
                     <label style={styles.label}>
                       Cor do texto selecionado
                     </label>
-
                     <input
                       style={{
                         ...styles.input,
@@ -2136,15 +2194,10 @@ if (insertError || !data) {
                       }
                     />
 
-                    <label style={styles.label}>
-                      Alinhamento
-                    </label>
-
+                    <label style={styles.label}>Alinhamento</label>
                     <select
                       style={styles.input}
-                      value={
-                        content.textAlignments[selected] || 'center'
-                      }
+                      value={content.textAlignments[selected] || 'center'}
                       onChange={e =>
                         updateContent('textAlignments', {
                           ...content.textAlignments,
@@ -2181,9 +2234,7 @@ if (insertError || !data) {
                       ...styles.button,
                       background: '#a33d3d',
                     }}
-                    onClick={() =>
-                      removeExtraText(selectedExtra)
-                    }
+                    onClick={() => removeExtraText(selectedExtra)}
                   >
                     Excluir texto selecionado
                   </button>
@@ -2193,9 +2244,7 @@ if (insertError || !data) {
 
             {activeTab === 'presentes' && (
               <>
-                <h3 style={styles.subheading}>
-                  Lista de presentes
-                </h3>
+                <h3 style={styles.subheading}>Lista de presentes</h3>
 
                 {!invitationId && (
                   <p
@@ -2204,14 +2253,12 @@ if (insertError || !data) {
                       color: '#8b5b25',
                     }}
                   >
-                    Salve o convite antes de cadastrar presentes.
+                    Você pode adicionar presentes agora. Eles serão salvos
+                    junto com o convite quando clicar em Salvar alterações.
                   </p>
                 )}
 
-                <label style={styles.label}>
-                  Nome do presente
-                </label>
-
+                <label style={styles.label}>Nome do presente</label>
                 <input
                   style={styles.input}
                   value={giftName}
@@ -2219,15 +2266,12 @@ if (insertError || !data) {
                   placeholder="Ex.: Jogo de copos"
                 />
 
-                <label style={styles.label}>
-                  Foto do presente
-                </label>
-
+                <label style={styles.label}>Foto do presente</label>
                 <input
                   type="file"
                   accept="image/*"
                   style={styles.input}
-                  disabled={!invitationId || uploadingGiftImage}
+                  disabled={uploadingGiftImage}
                   onChange={e => {
                     const file = e.target.files?.[0]
                     uploadGiftImage(file)
@@ -2246,17 +2290,28 @@ if (insertError || !data) {
                   </p>
                 )}
 
-                {giftImage && (
-                  <div style={{ marginBottom: 12 }}>
-                    <img
-                      src={giftImage}
-                      alt="Prévia do presente"
-                      style={{
-                        width: 120,
-                        height: 120,
-                        objectFit: 'cover',
-                        borderRadius: 8,
+                <div style={{ fontSize: 12, marginBottom: 8 }}>
+  Estado da imagem: {giftImage ? 'Imagem selecionada' : 'Nenhuma imagem'}
+</div>
+
+               {giftImage && (
+  <div style={{ marginBottom: 12 }}>
+    <img
+      src={giftImage}
+      alt="Prévia do presente"
+      width={200}
+      height={200}
+      style={{
+        display: 'block',
+        width: 200,
+        height: 200,
+        objectFit: 'contain',
+        border: '2px solid #333',
+        borderRadius: 8,
+        backgroundColor: '#eee',
                       }}
+                        onLoad={() => console.log('Imagem carregada com sucesso!')}
+      onError={() => console.error('Erro ao carregar a imagem:', giftImage)}
                     />
 
                     <p
@@ -2271,7 +2326,14 @@ if (insertError || !data) {
                     <button
                       type="button"
                       style={styles.secondaryButton}
-                      onClick={() => setGiftImage('')}
+                      onClick={() => {
+                        if (giftImage.startsWith('blob:')) {
+                          URL.revokeObjectURL(giftImage)
+                        }
+
+                        setGiftImage('')
+                        setPendingGiftImageFile(null)
+                      }}
                     >
                       Remover foto
                     </button>
@@ -2279,7 +2341,6 @@ if (insertError || !data) {
                 )}
 
                 <label style={styles.label}>Loja</label>
-
                 <input
                   style={styles.input}
                   value={giftStore}
@@ -2288,7 +2349,6 @@ if (insertError || !data) {
                 />
 
                 <label style={styles.label}>Link da loja</label>
-
                 <input
                   style={styles.input}
                   value={giftUrl}
@@ -2302,10 +2362,9 @@ if (insertError || !data) {
                     ...styles.button,
                     width: '100%',
                     marginTop: 8,
-                    opacity:
-                      !invitationId || uploadingGiftImage ? 0.5 : 1,
+                    opacity: uploadingGiftImage ? 0.5 : 1,
                   }}
-                  disabled={!invitationId || uploadingGiftImage}
+                  disabled={uploadingGiftImage}
                   onClick={addGift}
                 >
                   Adicionar presente
@@ -2331,14 +2390,34 @@ if (insertError || !data) {
                       borderBottom: '1px solid #eee',
                     }}
                   >
-                    <div>
-                      <strong>{gift.name}</strong>
-
-                      {gift.store_name && (
-                        <div>
-                          <small>{gift.store_name}</small>
-                        </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      {gift.image_url && (
+                        <img
+                          src={gift.image_url}
+                          alt={gift.name}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            objectFit: 'cover',
+                            borderRadius: 6,
+                          }}
+                        />
                       )}
+
+                      <div>
+                        <strong>{gift.name}</strong>
+                        {gift.store_name && (
+                          <div>
+                            <small>{gift.store_name}</small>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <button
@@ -2354,7 +2433,67 @@ if (insertError || !data) {
                   </div>
                 ))}
 
-                {gifts.length === 0 && (
+                {pendingGifts.map(gift => (
+                  <div
+                    key={gift.tempId}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '10px 0',
+                      borderBottom: '1px solid #eee',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      {gift.imagePreview && (
+                        <img
+                          src={gift.imagePreview}
+                          alt={gift.name}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            objectFit: 'cover',
+                            borderRadius: 6,
+                          }}
+                        />
+                      )}
+
+                      <div>
+                        <strong>{gift.name}</strong>
+
+                        {gift.store_name && (
+                          <div>
+                            <small>{gift.store_name}</small>
+                          </div>
+                        )}
+
+                        <small style={{ color: '#8b5b25' }}>
+                          Aguardando salvar o convite
+                        </small>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      style={{
+                        ...styles.secondaryButton,
+                        color: '#a33d3d',
+                      }}
+                      onClick={() => deletePendingGift(gift.tempId)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                ))}
+
+                {gifts.length === 0 && pendingGifts.length === 0 && (
                   <p
                     style={{
                       color: '#887b74',
@@ -2386,29 +2525,19 @@ if (insertError || !data) {
                   Cadastre sugestões com nome e tamanho.
                 </p>
 
-                <label style={styles.label}>
-                  Nome da sugestão
-                </label>
-
+                <label style={styles.label}>Nome da sugestão</label>
                 <input
                   style={styles.input}
                   value={suggestionName}
-                  onChange={e =>
-                    setSuggestionName(e.target.value)
-                  }
+                  onChange={e => setSuggestionName(e.target.value)}
                   placeholder="Ex.: Sapato"
                 />
 
-                <label style={styles.label}>
-                  Tamanho ou detalhe
-                </label>
-
+                <label style={styles.label}>Tamanho ou detalhe</label>
                 <input
                   style={styles.input}
                   value={suggestionSize}
-                  onChange={e =>
-                    setSuggestionSize(e.target.value)
-                  }
+                  onChange={e => setSuggestionSize(e.target.value)}
                   placeholder="Ex.: 35"
                 />
 
@@ -2452,9 +2581,7 @@ if (insertError || !data) {
                           ...styles.secondaryButton,
                           color: '#a33d3d',
                         }}
-                        onClick={() =>
-                          deleteGiftSuggestion(item.id)
-                        }
+                        onClick={() => deleteGiftSuggestion(item.id)}
                       >
                         Excluir
                       </button>
@@ -2477,14 +2604,9 @@ if (insertError || !data) {
 
             {activeTab === 'pix' && (
               <>
-                <h3 style={styles.subheading}>
-                  Dados para PIX
-                </h3>
+                <h3 style={styles.subheading}>Dados para PIX</h3>
 
-                <label style={styles.label}>
-                  Tipo da chave PIX
-                </label>
-
+                <label style={styles.label}>Tipo da chave PIX</label>
                 <select
                   style={styles.input}
                   value={String(content.pixKeyType || 'aleatoria')}
@@ -2500,20 +2622,16 @@ if (insertError || !data) {
                 </select>
 
                 <label style={styles.label}>Chave PIX</label>
-
                 <input
                   style={styles.input}
                   value={String(content.pixKey || '')}
-                  onChange={e =>
-                    updateContent('pixKey', e.target.value)
-                  }
+                  onChange={e => updateContent('pixKey', e.target.value)}
                   placeholder="Digite sua chave PIX"
                 />
 
                 <label style={styles.label}>
                   Nome do beneficiário
                 </label>
-
                 <input
                   style={styles.input}
                   value={String(content.pixBeneficiary || '')}
@@ -2526,13 +2644,10 @@ if (insertError || !data) {
                 <label style={styles.label}>
                   Cidade do beneficiário
                 </label>
-
                 <input
                   style={styles.input}
                   value={String(content.pixCity || '')}
-                  onChange={e =>
-                    updateContent('pixCity', e.target.value)
-                  }
+                  onChange={e => updateContent('pixCity', e.target.value)}
                   placeholder="Cidade"
                 />
 
@@ -2552,9 +2667,7 @@ if (insertError || !data) {
 
         <section>
           <div style={styles.panel}>
-            <h3 style={styles.subheading}>
-              Prévia do convite
-            </h3>
+            <h3 style={styles.subheading}>Prévia do convite</h3>
 
             <p
               style={{
@@ -2615,8 +2728,7 @@ if (insertError || !data) {
                               ? 32
                               : 16),
                         color:
-                          content.textColors[id] ||
-                          content.textColor,
+                          content.textColors[id] || content.textColor,
                         fontWeight: id === 'title' ? 700 : 400,
                         cursor: 'grab',
                         padding: 4,
