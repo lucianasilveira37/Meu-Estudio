@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -35,14 +34,11 @@ import {
   Printer,
   FileSpreadsheet,
   Upload,
-    Image as ImageIcon,
+  Image as ImageIcon,
   Pencil,
   Trash2,
   PanelsTopLeft,
-   Plus,
 } from "lucide-react";
-
-
 
 import { createClient } from "@/lib/supabase";
 
@@ -93,9 +89,10 @@ type InvitationTemplate = {
   id: string;
   name: string;
   category: string;
-    invitation_type: string;
+  invitation_type: string;
   visual_category: string;
   description: string | null;
+  theme: string | null;
   preview_url: string | null;
   template_content: Record<string, unknown>;
   is_active: boolean;
@@ -122,6 +119,9 @@ const libraryThemes = [
   "Eventos especiais",
   "Outros",
 ];
+
+const DEFAULT_LIBRARY_CATEGORY = "Fundo";
+const DEFAULT_LIBRARY_THEME = "Casamento";
 
 type MenuItem = {
   label: string;
@@ -155,13 +155,12 @@ const menuItems: MenuItem[] = [
     icon: FileBarChart,
     description: "Relatórios gerais da plataforma",
   },
-    {
+  {
     label: "Biblioteca",
     icon: Library,
     description: "Fundos e elementos",
   },
-
-    {
+  {
     label: "Templates",
     icon: PanelsTopLeft,
     description: "Modelos editáveis de convites",
@@ -276,9 +275,7 @@ export default function AdminPage() {
   const [reportError, setReportError] = useState("");
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>("all");
 
-
-
-    // BIBLIOTECA
+  // BIBLIOTECA
   const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryUploading, setLibraryUploading] = useState(false);
@@ -286,28 +283,35 @@ export default function AdminPage() {
   const [libraryMessage, setLibraryMessage] = useState("");
 
   const [libraryName, setLibraryName] = useState("");
-  const [libraryCategory, setLibraryCategory] = useState("Fundos");
+  const [libraryCategory, setLibraryCategory] = useState(
+    DEFAULT_LIBRARY_CATEGORY
+  );
+  const [libraryTheme, setLibraryTheme] = useState(DEFAULT_LIBRARY_THEME);
   const [libraryDescription, setLibraryDescription] = useState("");
   const [libraryFile, setLibraryFile] = useState<File | null>(null);
- const [libraryTheme, setLibraryTheme] = useState("Casamento");
-const [editLibraryTheme, setEditLibraryTheme] = useState("Casamento");
-  const [templates, setTemplates] = useState<InvitationTemplate[]>([]);
-const [templatesLoading, setTemplatesLoading] = useState(false);
-const [templatesError, setTemplatesError] = useState("");
-const [templatesMessage, setTemplatesMessage] = useState("");
 
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryFilter, setLibraryFilter] = useState("Todas");
+  const [libraryThemeFilter, setLibraryThemeFilter] = useState("Todos");
 
-  const [editingAsset, setEditingAsset] =
-    useState<LibraryAsset | null>(null);
-
+  const [editingAsset, setEditingAsset] = useState<LibraryAsset | null>(
+    null
+  );
   const [editLibraryName, setEditLibraryName] = useState("");
-  const [editLibraryCategory, setEditLibraryCategory] =
-    useState("Fundos");
-  const [editLibraryDescription, setEditLibraryDescription] =
-    useState("");
+  const [editLibraryCategory, setEditLibraryCategory] = useState(
+    DEFAULT_LIBRARY_CATEGORY
+  );
+  const [editLibraryTheme, setEditLibraryTheme] = useState(
+    DEFAULT_LIBRARY_THEME
+  );
+  const [editLibraryDescription, setEditLibraryDescription] = useState("");
   const [librarySaving, setLibrarySaving] = useState(false);
+
+  // TEMPLATES
+  const [templates, setTemplates] = useState<InvitationTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templatesError, setTemplatesError] = useState("");
+  const [templatesMessage, setTemplatesMessage] = useState("");
 
   const [error, setError] = useState("");
 
@@ -476,6 +480,81 @@ const [templatesMessage, setTemplatesMessage] = useState("");
     }
   }, []);
 
+  // Carrega a biblioteca e monta a URL pública de cada imagem.
+  const loadLibrary = useCallback(async () => {
+    const supabase = createClient();
+
+    try {
+      setLibraryLoading(true);
+      setLibraryError("");
+      setLibraryMessage("");
+
+      const { data, error: queryError } = await supabase
+        .from("library_assets")
+        .select(
+          "id, name, category, description, theme, storage_path, is_active, created_at, updated_at"
+        )
+        .order("created_at", { ascending: false });
+
+      if (queryError) throw queryError;
+
+      const assetsWithUrls: LibraryAsset[] = (data ?? []).map((asset) => {
+        const { data: publicData } = supabase.storage
+          .from("biblioteca")
+          .getPublicUrl(asset.storage_path);
+
+        return {
+          ...asset,
+          theme: asset.theme ?? null,
+          imageUrl: publicData.publicUrl,
+        };
+      });
+
+      setLibraryAssets(assetsWithUrls);
+    } catch (err) {
+      console.error("Erro ao carregar biblioteca:", err);
+
+      setLibraryError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível carregar a biblioteca."
+      );
+    } finally {
+      setLibraryLoading(false);
+    }
+  }, []);
+
+  const loadTemplates = useCallback(async () => {
+    const supabase = createClient();
+
+    try {
+      setTemplatesLoading(true);
+      setTemplatesError("");
+      setTemplatesMessage("");
+
+      const { data, error: queryError } = await supabase
+        .from("invitation_templates")
+        .select(
+          "id, name, category, invitation_type, visual_category, description, theme, preview_url, template_content, is_active, created_at, updated_at"
+        )
+        .order("created_at", { ascending: false });
+
+      if (queryError) throw queryError;
+
+      setTemplates((data ?? []) as InvitationTemplate[]);
+    } catch (err) {
+      console.error("Erro ao carregar templates:", err);
+
+      setTemplatesError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível carregar os templates."
+      );
+    } finally {
+      setTemplatesLoading(false);
+    }
+  }, []);
+
   // Verifica o acesso administrativo e carrega os indicadores.
   const loadDashboard = useCallback(
     async (isRefresh = false) => {
@@ -575,101 +654,33 @@ const [templatesMessage, setTemplatesMessage] = useState("");
     router.replace("/login");
   }
 
- function handleMenuClick(label: string) {
-  setMobileMenu(false);
+  function handleMenuClick(label: string) {
+    setMobileMenu(false);
 
-  if (label === "Financeiro e assinaturas") {
-    router.push("/admin/financeiro");
-    return;
-  }
-
-  setActivePage(label);
-  setSelectedClient(null);
-
-  if (label === "Clientes") {
-    loadClients();
-  }
-
-  if (label === "Relatórios") {
-    loadReports();
-  }
-
-  if (label === "Biblioteca") {
-    loadLibrary();
-  }
-
-  if (label === "Templates") {
-    loadTemplates();
-  }
-}
- async function handleRefresh() {
-  await loadDashboard(true);
-
-  if (activePage === "Clientes") {
-    await loadClients();
-  }
-
-  if (activePage === "Relatórios") {
-    await loadReports();
-  }
-
-  if (activePage === "Biblioteca") {
-    await loadLibrary();
-  }
-  if (activePage === "Templates") {
-  await loadTemplates();
-}
-}
-
-   
-
-const loadLibrary = useCallback(async () => {
-  const supabase = createClient();
-
-  try {
-    setLibraryLoading(true);
-    setLibraryError("");
-    setLibraryMessage("");
-
-    const { data, error: queryError } = await supabase
-      .from("library_assets")
-      .select(
-        "id, name, category, description, theme, storage_path, is_active, created_at, updated_at"
-      )
-      .order("created_at", { ascending: false });
-
-    if (queryError) {
-      throw queryError;
+    if (label === "Financeiro e assinaturas") {
+      router.push("/admin/financeiro");
+      return;
     }
 
-    const assetsWithUrls: LibraryAsset[] = (data ?? []).map((asset) => {
-  const { data: publicData } = supabase.storage
-    .from("biblioteca")
-    .getPublicUrl(asset.storage_path);
+    setActivePage(label);
+    setSelectedClient(null);
 
-  return {
-    ...asset,
-    theme: asset.theme ?? null,
-    imageUrl: publicData.publicUrl,
-  };
-});
-
-    setLibraryAssets(assetsWithUrls);
-  } catch (err) {
-    console.error("Erro ao carregar biblioteca:", err);
-
-    setLibraryError(
-      err instanceof Error
-        ? err.message
-        : "Não foi possível carregar a biblioteca."
-    );
-  } finally {
-    setLibraryLoading(false);
+    if (label === "Clientes") loadClients();
+    if (label === "Relatórios") loadReports();
+    if (label === "Biblioteca") loadLibrary();
+    if (label === "Templates") loadTemplates();
   }
-}, []);
 
+  async function handleRefresh() {
+    await loadDashboard(true);
 
-    async function handleLibraryUpload() {
+    if (activePage === "Clientes") await loadClients();
+    if (activePage === "Relatórios") await loadReports();
+    if (activePage === "Biblioteca") await loadLibrary();
+    if (activePage === "Templates") await loadTemplates();
+  }
+
+  async function handleLibraryUpload() {
     if (!libraryName.trim()) {
       setLibraryError("Informe o nome do material.");
       return;
@@ -708,21 +719,20 @@ const loadLibrary = useCallback(async () => {
         .insert({
           name: libraryName.trim(),
           category: libraryCategory,
+          theme: libraryTheme,
           description: libraryDescription.trim() || null,
           storage_path: storagePath,
           is_active: true,
         });
 
       if (insertError) {
-        await supabase.storage
-          .from("biblioteca")
-          .remove([storagePath]);
-
+        await supabase.storage.from("biblioteca").remove([storagePath]);
         throw insertError;
       }
 
       setLibraryName("");
-      setLibraryCategory("Fundos");
+      setLibraryCategory(DEFAULT_LIBRARY_CATEGORY);
+      setLibraryTheme(DEFAULT_LIBRARY_THEME);
       setLibraryDescription("");
       setLibraryFile(null);
 
@@ -750,10 +760,10 @@ const loadLibrary = useCallback(async () => {
     setEditingAsset(asset);
     setEditLibraryName(asset.name);
     setEditLibraryCategory(asset.category);
+    setEditLibraryTheme(asset.theme || DEFAULT_LIBRARY_THEME);
     setEditLibraryDescription(asset.description ?? "");
     setLibraryError("");
     setLibraryMessage("");
-    setEditLibraryTheme(asset.theme || "Casamento");
   }
 
   async function handleSaveLibraryEdit() {
@@ -776,6 +786,7 @@ const loadLibrary = useCallback(async () => {
         .update({
           name: editLibraryName.trim(),
           category: editLibraryCategory,
+          theme: editLibraryTheme,
           description: editLibraryDescription.trim() || null,
           updated_at: new Date().toISOString(),
         })
@@ -816,9 +827,7 @@ const loadLibrary = useCallback(async () => {
       if (updateError) throw updateError;
 
       setLibraryMessage(
-        asset.is_active
-          ? "Material desativado."
-          : "Material ativado."
+        asset.is_active ? "Material desativado." : "Material ativado."
       );
 
       await loadLibrary();
@@ -872,39 +881,8 @@ const loadLibrary = useCallback(async () => {
       );
     }
   }
-  const loadTemplates = useCallback(async () => {
-  const supabase = createClient();
 
-  try {
-    setTemplatesLoading(true);
-    setTemplatesError("");
-    setTemplatesMessage("");
-
-    const { data, error } = await supabase
-      .from("invitation_templates")
-      .select(
-  "id, name, category, invitation_type, visual_category, description, theme, preview_url, template_content, is_active, created_at, updated_at"
-)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      throw error;
-    }
-
-    setTemplates((data ?? []) as InvitationTemplate[]);
-  } catch (err) {
-    console.error("Erro ao carregar templates:", err);
-
-    setTemplatesError(
-      err instanceof Error
-        ? err.message
-        : "Não foi possível carregar os templates."
-    );
-  } finally {
-    setTemplatesLoading(false);
-  }
-}, []);
-
+  // Filtros da biblioteca: texto (nome, descrição, tema), categoria e tema.
   const filteredLibraryAssets = useMemo(() => {
     const search = librarySearch.toLowerCase().trim();
 
@@ -912,15 +890,19 @@ const loadLibrary = useCallback(async () => {
       const matchesSearch =
         !search ||
         asset.name.toLowerCase().includes(search) ||
-        (asset.description ?? "").toLowerCase().includes(search);
+        (asset.description ?? "").toLowerCase().includes(search) ||
+        (asset.theme ?? "").toLowerCase().includes(search);
 
       const matchesCategory =
-        libraryFilter === "Todas" ||
-        asset.category === libraryFilter;
+        libraryFilter === "Todas" || asset.category === libraryFilter;
 
-      return matchesSearch && matchesCategory;
+      const matchesTheme =
+        libraryThemeFilter === "Todos" ||
+        (asset.theme ?? "Outros") === libraryThemeFilter;
+
+      return matchesSearch && matchesCategory && matchesTheme;
     });
-  }, [libraryAssets, librarySearch, libraryFilter]);
+  }, [libraryAssets, librarySearch, libraryFilter, libraryThemeFilter]);
 
   const filteredClients = useMemo(() => {
     const search = clientSearch.toLowerCase().trim();
@@ -973,9 +955,9 @@ const loadLibrary = useCallback(async () => {
       ]);
     });
 
-    const csv = "\uFEFF" + rows
-      .map((row) => row.map(escapeCsv).join(";"))
-      .join("\r\n");
+    const csv =
+      "\uFEFF" +
+      rows.map((row) => row.map(escapeCsv).join(";")).join("\r\n");
 
     const blob = new Blob([csv], {
       type: "text/csv;charset=utf-8;",
@@ -1988,413 +1970,450 @@ const loadLibrary = useCallback(async () => {
               </div>
             )}
 
-          
-{/* BIBLIOTECA */}
-{activePage === "Biblioteca" && (
-  <div className="space-y-6">
-    <div>
-      <h3 className="text-2xl font-bold">
-        Biblioteca de materiais
-      </h3>
-      <p className="mt-2 text-sm text-[#927c7d]">
-        Cadastre e organize fundos, molduras, elementos e imagens
-        disponíveis na plataforma.
-      </p>
-    </div>
-
-    {libraryError && (
-      <div
-        role="alert"
-        className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
-      >
-        {libraryError}
-      </div>
-    )}
-
-    {libraryMessage && (
-      <div
-        role="status"
-        className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
-      >
-        {libraryMessage}
-      </div>
-    )}
-
-    {/* FORMULÁRIO DE CADASTRO */}
-    <div className="rounded-2xl border border-[#f0e7e7] bg-white p-6 shadow-sm">
-      <h4 className="font-bold">Adicionar novo material</h4>
-
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <div>
-          <label className="mb-2 block text-sm font-semibold">
-            Nome do material
-          </label>
-          <input
-            value={libraryName}
-            onChange={(event) =>
-              setLibraryName(event.target.value)
-            }
-            placeholder="Ex.: Fundo floral rosa"
-            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-          />
-        </div>
-
-        <div>
-          <label className="mb-2 block text-sm font-semibold">
-            Categoria
-          </label>
-          <select
-            value={libraryCategory}
-            onChange={(event) =>
-              setLibraryCategory(event.target.value)
-            }
-            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-          >
-            {libraryCategories.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-  <label className="mb-2 block text-sm font-semibold">
-    Tema do material
-  </label>
-
-  <select
-    value={libraryTheme}
-    onChange={(event) =>
-      setLibraryTheme(event.target.value)
-    }
-    className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-  >
-    {libraryThemes.map((theme) => (
-      <option key={theme} value={theme}>
-        {theme}
-      </option>
-    ))}
-  </select>
-</div>
-
-        <div className="md:col-span-2">
-          <label className="mb-2 block text-sm font-semibold">
-            Descrição
-          </label>
-          <textarea
-            value={libraryDescription}
-            onChange={(event) =>
-              setLibraryDescription(event.target.value)
-            }
-            placeholder="Descreva o material..."
-            rows={3}
-            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-          />
-        </div>
-
-        <div className="md:col-span-2">
-          <label className="mb-2 block text-sm font-semibold">
-            Arquivo de imagem
-          </label>
-          <input
-            id="library-file"
-            type="file"
-            accept="image/*"
-            onChange={(event) =>
-              setLibraryFile(event.target.files?.[0] ?? null)
-            }
-            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] p-3 text-sm"
-          />
-
-          {libraryFile && (
-            <p className="mt-2 text-xs text-[#927c7d]">
-              Arquivo selecionado: {libraryFile.name}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={handleLibraryUpload}
-        disabled={libraryUploading}
-        className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#bd8290] px-5 py-3 text-sm font-semibold text-white hover:bg-[#a96f7d] disabled:opacity-50"
-      >
-        {libraryUploading ? (
-          <Loader2 size={17} className="animate-spin" />
-        ) : (
-          <Upload size={17} />
-        )}
-        {libraryUploading
-          ? "Enviando..."
-          : "Adicionar à biblioteca"}
-      </button>
-    </div>
-
-    {/* PESQUISA E FILTROS */}
-    <div className="rounded-2xl border border-[#f0e7e7] bg-white p-5 shadow-sm">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="relative">
-          <Search
-            size={18}
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-[#b49d9e]"
-          />
-          <input
-            value={librarySearch}
-            onChange={(event) =>
-              setLibrarySearch(event.target.value)
-            }
-            placeholder="Pesquisar material..."
-            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] py-3 pl-11 pr-4 text-sm outline-none focus:border-[#bd8290]"
-          />
-        </div>
-
-        <select
-          value={libraryFilter}
-          onChange={(event) =>
-            setLibraryFilter(event.target.value)
-          }
-          className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-        >
-          <option value="Todas">Todas as categorias</option>
-          {libraryCategories.map((category) => (
-            <option key={category} value={category}>
-              {category}
-            </option>
-          ))}
-        </select>
-      </div>
-    </div>
-
-    {/* LISTAGEM DA BIBLIOTECA */}
-    {libraryLoading ? (
-      <div className="rounded-2xl border border-[#f0e7e7] bg-white p-12 text-center">
-        <Loader2
-          size={32}
-          className="mx-auto animate-spin text-[#bd8290]"
-        />
-        <p className="mt-3 text-sm text-[#927c7d]">
-          Carregando biblioteca...
-        </p>
-      </div>
-    ) : filteredLibraryAssets.length === 0 ? (
-      <div className="rounded-2xl border border-[#f0e7e7] bg-white p-12 text-center">
-        <ImageIcon
-          size={36}
-          className="mx-auto text-[#c8b5b5]"
-        />
-        <p className="mt-3 font-semibold">
-          Nenhum material encontrado
-        </p>
-        <p className="mt-1 text-sm text-[#927c7d]">
-          Adicione uma imagem para começar sua biblioteca.
-        </p>
-      </div>
-    ) : (
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {filteredLibraryAssets.map((asset) => (
-          <div
-            key={asset.id}
-            className="overflow-hidden rounded-2xl border border-[#f0e7e7] bg-white shadow-sm"
-          >
-            
-<div className="aspect-square bg-[#fffaf7]">
-  {asset.imageUrl ? (
-    <img
-      src={asset.imageUrl}
-      alt={asset.name}
-      loading="lazy"
-      className="h-full w-full object-cover"
-      onError={(event) => {
-        event.currentTarget.style.display = "none";
-      }}
-    />
-  ) : (
-    <div className="flex h-full items-center justify-center text-sm text-[#927c7d]">
-      Imagem indisponível
-    </div>
-  )}
-</div>
-
-
-            <div className="space-y-3 p-4">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-bold">{asset.name}</h4>
-
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
-                      asset.is_active
-                        ? "bg-green-50 text-green-700"
-                        : "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    {asset.is_active ? "Ativo" : "Inativo"}
-                  </span>
+            {/* BIBLIOTECA */}
+            {activePage === "Biblioteca" && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-2xl font-bold">
+                    Biblioteca de materiais
+                  </h3>
+                  <p className="mt-2 text-sm text-[#927c7d]">
+                    Cadastre e organize fundos, molduras, elementos e imagens
+                    disponíveis na plataforma.
+                  </p>
                 </div>
 
-                <p className="mt-1 text-xs text-[#bd8290]">
-                  {asset.category}
-                </p>
+                {libraryError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+                  >
+                    {libraryError}
+                  </div>
+                )}
 
-                {asset.description && (
-                  <p className="mt-2 text-xs leading-relaxed text-[#927c7d]">
-                    {asset.description}
-                  </p>
+                {libraryMessage && (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+                  >
+                    {libraryMessage}
+                  </div>
+                )}
+
+                {/* FORMULÁRIO DE CADASTRO */}
+                <div className="rounded-2xl border border-[#f0e7e7] bg-white p-6 shadow-sm">
+                  <h4 className="font-bold">Adicionar novo material</h4>
+
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold">
+                        Nome do material
+                      </label>
+                      <input
+                        value={libraryName}
+                        onChange={(event) =>
+                          setLibraryName(event.target.value)
+                        }
+                        placeholder="Ex.: Fundo floral rosa"
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold">
+                        Categoria
+                      </label>
+                      <select
+                        value={libraryCategory}
+                        onChange={(event) =>
+                          setLibraryCategory(event.target.value)
+                        }
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                      >
+                        {libraryCategories.map((category) => (
+                          <option key={category} value={category}>
+                            {category}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold">
+                        Tema do material
+                      </label>
+                      <select
+                        value={libraryTheme}
+                        onChange={(event) =>
+                          setLibraryTheme(event.target.value)
+                        }
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                      >
+                        {libraryThemes.map((theme) => (
+                          <option key={theme} value={theme}>
+                            {theme}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="mb-2 block text-sm font-semibold">
+                        Descrição
+                      </label>
+                      <textarea
+                        value={libraryDescription}
+                        onChange={(event) =>
+                          setLibraryDescription(event.target.value)
+                        }
+                        placeholder="Descreva o material..."
+                        rows={3}
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="mb-2 block text-sm font-semibold">
+                        Arquivo de imagem
+                      </label>
+                      <input
+                        id="library-file"
+                        type="file"
+                        accept="image/*"
+                        onChange={(event) =>
+                          setLibraryFile(event.target.files?.[0] ?? null)
+                        }
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] p-3 text-sm"
+                      />
+
+                      {libraryFile && (
+                        <p className="mt-2 text-xs text-[#927c7d]">
+                          Arquivo selecionado: {libraryFile.name}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleLibraryUpload}
+                    disabled={libraryUploading}
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#bd8290] px-5 py-3 text-sm font-semibold text-white hover:bg-[#a96f7d] disabled:opacity-50"
+                  >
+                    {libraryUploading ? (
+                      <Loader2 size={17} className="animate-spin" />
+                    ) : (
+                      <Upload size={17} />
+                    )}
+                    {libraryUploading
+                      ? "Enviando..."
+                      : "Adicionar à biblioteca"}
+                  </button>
+                </div>
+
+                {/* PESQUISA E FILTROS */}
+                <div className="rounded-2xl border border-[#f0e7e7] bg-white p-5 shadow-sm">
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <div className="relative">
+                      <Search
+                        size={18}
+                        className="absolute left-4 top-1/2 -translate-y-1/2 text-[#b49d9e]"
+                      />
+                      <input
+                        value={librarySearch}
+                        onChange={(event) =>
+                          setLibrarySearch(event.target.value)
+                        }
+                        placeholder="Pesquisar material..."
+                        className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] py-3 pl-11 pr-4 text-sm outline-none focus:border-[#bd8290]"
+                      />
+                    </div>
+
+                    <select
+                      value={libraryFilter}
+                      onChange={(event) =>
+                        setLibraryFilter(event.target.value)
+                      }
+                      aria-label="Filtrar por categoria"
+                      className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                    >
+                      <option value="Todas">Todas as categorias</option>
+                      {libraryCategories.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={libraryThemeFilter}
+                      onChange={(event) =>
+                        setLibraryThemeFilter(event.target.value)
+                      }
+                      aria-label="Filtrar por tema"
+                      className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                    >
+                      <option value="Todos">Todos os temas</option>
+                      {libraryThemes.map((theme) => (
+                        <option key={theme} value={theme}>
+                          {theme}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#927c7d]">
+                    <span>
+                      {filteredLibraryAssets.length} de{" "}
+                      {libraryAssets.length} materiais
+                    </span>
+
+                    {(librarySearch ||
+                      libraryFilter !== "Todas" ||
+                      libraryThemeFilter !== "Todos") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLibrarySearch("");
+                          setLibraryFilter("Todas");
+                          setLibraryThemeFilter("Todos");
+                        }}
+                        className="font-semibold text-[#a96f7d] hover:underline"
+                      >
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* LISTAGEM DA BIBLIOTECA */}
+                {libraryLoading ? (
+                  <div className="rounded-2xl border border-[#f0e7e7] bg-white p-12 text-center">
+                    <Loader2
+                      size={32}
+                      className="mx-auto animate-spin text-[#bd8290]"
+                    />
+                    <p className="mt-3 text-sm text-[#927c7d]">
+                      Carregando biblioteca...
+                    </p>
+                  </div>
+                ) : filteredLibraryAssets.length === 0 ? (
+                  <div className="rounded-2xl border border-[#f0e7e7] bg-white p-12 text-center">
+                    <ImageIcon
+                      size={36}
+                      className="mx-auto text-[#c8b5b5]"
+                    />
+                    <p className="mt-3 font-semibold">
+                      Nenhum material encontrado
+                    </p>
+                    <p className="mt-1 text-sm text-[#927c7d]">
+                      {libraryAssets.length > 0
+                        ? "Tente alterar a pesquisa ou os filtros."
+                        : "Adicione uma imagem para começar sua biblioteca."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    {filteredLibraryAssets.map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="overflow-hidden rounded-2xl border border-[#f0e7e7] bg-white shadow-sm"
+                      >
+                        <div className="aspect-square bg-[#fffaf7]">
+                          {asset.imageUrl ? (
+                            <img
+                              src={asset.imageUrl}
+                              alt={asset.name}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-sm text-[#927c7d]">
+                              Imagem indisponível
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-3 p-4">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-bold">{asset.name}</h4>
+
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                                  asset.is_active
+                                    ? "bg-green-50 text-green-700"
+                                    : "bg-gray-100 text-gray-600"
+                                }`}
+                              >
+                                {asset.is_active ? "Ativo" : "Inativo"}
+                              </span>
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              <span className="rounded-full bg-[#f7eded] px-2 py-1 text-[10px] font-semibold text-[#a96f7d]">
+                                {asset.category}
+                              </span>
+
+                              <span className="rounded-full bg-[#f3eefb] px-2 py-1 text-[10px] font-semibold text-[#7b5ea7]">
+                                {asset.theme || "Sem tema"}
+                              </span>
+                            </div>
+
+                            {asset.description && (
+                              <p className="mt-2 text-xs leading-relaxed text-[#927c7d]">
+                                {asset.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openLibraryEditor(asset)}
+                              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#f7eded] px-2 py-2 text-xs font-semibold text-[#a96f7d] hover:bg-[#f1e1e3]"
+                            >
+                              <Pencil size={14} />
+                              Editar
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLibraryAsset(asset)}
+                              className="rounded-lg border border-[#eadfdf] px-2 py-2 text-xs font-semibold text-[#806f70] hover:bg-[#fff7f5]"
+                            >
+                              {asset.is_active ? "Desativar" : "Ativar"}
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLibraryAsset(asset)}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
+                          >
+                            <Trash2 size={14} />
+                            Excluir material
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* MODAL DE EDIÇÃO */}
+                {editingAsset && (
+                  <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
+                    <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xl font-bold">Editar material</h3>
+
+                        <button
+                          type="button"
+                          onClick={() => setEditingAsset(null)}
+                          aria-label="Fechar edição"
+                          className="rounded-lg p-2 text-[#927c7d] hover:bg-[#fff7f5]"
+                        >
+                          <X size={21} />
+                        </button>
+                      </div>
+
+                      <div className="mt-5 space-y-4">
+                        <div>
+                          <label className="mb-2 block text-sm font-semibold">
+                            Nome
+                          </label>
+                          <input
+                            value={editLibraryName}
+                            onChange={(event) =>
+                              setEditLibraryName(event.target.value)
+                            }
+                            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-2 block text-sm font-semibold">
+                            Categoria
+                          </label>
+                          <select
+                            value={editLibraryCategory}
+                            onChange={(event) =>
+                              setEditLibraryCategory(event.target.value)
+                            }
+                            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                          >
+                            {libraryCategories.map((category) => (
+                              <option key={category} value={category}>
+                                {category}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="mb-2 block text-sm font-semibold">
+                            Tema do material
+                          </label>
+                          <select
+                            value={editLibraryTheme}
+                            onChange={(event) =>
+                              setEditLibraryTheme(event.target.value)
+                            }
+                            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                          >
+                            {libraryThemes.map((theme) => (
+                              <option key={theme} value={theme}>
+                                {theme}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="mb-2 block text-sm font-semibold">
+                            Descrição
+                          </label>
+                          <textarea
+                            value={editLibraryDescription}
+                            onChange={(event) =>
+                              setEditLibraryDescription(event.target.value)
+                            }
+                            rows={3}
+                            className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-6 flex gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setEditingAsset(null)}
+                          disabled={librarySaving}
+                          className="flex-1 rounded-xl border border-[#eadfdf] px-4 py-3 text-sm font-semibold text-[#806f70]"
+                        >
+                          Cancelar
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleSaveLibraryEdit}
+                          disabled={librarySaving}
+                          className="flex-1 rounded-xl bg-[#bd8290] px-4 py-3 text-sm font-semibold text-white hover:bg-[#a96f7d] disabled:opacity-50"
+                        >
+                          {librarySaving
+                            ? "Salvando..."
+                            : "Salvar alterações"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => openLibraryEditor(asset)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#f7eded] px-2 py-2 text-xs font-semibold text-[#a96f7d] hover:bg-[#f1e1e3]"
-                >
-                  <Pencil size={14} />
-                  Editar
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleToggleLibraryAsset(asset)
-                  }
-                  className="rounded-lg border border-[#eadfdf] px-2 py-2 text-xs font-semibold text-[#806f70] hover:bg-[#fff7f5]"
-                >
-                  {asset.is_active ? "Desativar" : "Ativar"}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleDeleteLibraryAsset(asset)
-                }
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-red-100 px-3 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
-              >
-                <Trash2 size={14} />
-                Excluir material
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    )}
-
-    {/* MODAL DE EDIÇÃO */}
-    {editingAsset && (
-      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-        <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xl font-bold">
-              Editar material
-            </h3>
-
-            <button
-              type="button"
-              onClick={() => setEditingAsset(null)}
-              aria-label="Fechar edição"
-              className="rounded-lg p-2 text-[#927c7d] hover:bg-[#fff7f5]"
-            >
-              <X size={21} />
-            </button>
-          </div>
-
-          <div className="mt-5 space-y-4">
-            <div>
-              <label className="mb-2 block text-sm font-semibold">
-                Nome
-              </label>
-              <input
-                value={editLibraryName}
-                onChange={(event) =>
-                  setEditLibraryName(event.target.value)
-                }
-                className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-semibold">
-                Categoria
-              </label>
-              <select
-                value={editLibraryCategory}
-                onChange={(event) =>
-                  setEditLibraryCategory(event.target.value)
-                }
-                className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-              >
-                {libraryCategories.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-  <label className="mb-2 block text-sm font-semibold">
-    Tema do material
-  </label>
-
-  <select
-    value={editLibraryTheme}
-    onChange={(event) =>
-      setEditLibraryTheme(event.target.value)
-    }
-    className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-  >
-    {libraryThemes.map((theme) => (
-      <option key={theme} value={theme}>
-        {theme}
-      </option>
-    ))}
-  </select>
-</div>
-
-            <div>
-              <label className="mb-2 block text-sm font-semibold">
-                Descrição
-              </label>
-              <textarea
-                value={editLibraryDescription}
-                onChange={(event) =>
-                  setEditLibraryDescription(event.target.value)
-                }
-                rows={3}
-                className="w-full rounded-xl border border-[#eadfdf] bg-[#fffaf7] px-4 py-3 text-sm outline-none focus:border-[#bd8290]"
-              />
-            </div>
-          </div>
-
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              onClick={() => setEditingAsset(null)}
-              disabled={librarySaving}
-              className="flex-1 rounded-xl border border-[#eadfdf] px-4 py-3 text-sm font-semibold text-[#806f70]"
-            >
-              Cancelar
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveLibraryEdit}
-              disabled={librarySaving}
-              className="flex-1 rounded-xl bg-[#bd8290] px-4 py-3 text-sm font-semibold text-white hover:bg-[#a96f7d] disabled:opacity-50"
-            >
-              {librarySaving
-                ? "Salvando..."
-                : "Salvar alterações"}
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
-  </div>
-)}
+            )}
 
             {/* TEMPLATES */}
             {activePage === "Templates" && (
@@ -2446,7 +2465,8 @@ const loadLibrary = useCallback(async () => {
                     </h3>
 
                     <p className="mt-2 text-sm text-gray-500">
-                      Monte modelos personalizados usando fundos, molduras e elementos da Biblioteca.
+                      Monte modelos personalizados usando fundos, molduras e
+                      elementos da Biblioteca.
                     </p>
                   </div>
                 ) : (
@@ -2498,23 +2518,23 @@ const loadLibrary = useCallback(async () => {
                           </p>
 
                           <div className="flex gap-2">
-  <a
-    href={`/cliente/convite/novo?mode=preview&templateId=${template.id}`}
-    className="inline-flex flex-1 items-center justify-center rounded-xl border border-gray-300 px-3 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
-  >
-    <Eye className="mr-2 h-4 w-4" />
-    Visualizar
-  </a>
+                            <a
+                              href={`/cliente/convite/novo?mode=preview&templateId=${template.id}`}
+                              className="inline-flex flex-1 items-center justify-center rounded-xl border border-gray-300 px-3 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
+                            >
+                              <Eye className="mr-2 h-4 w-4" />
+                              Visualizar
+                            </a>
 
-  <a
-    href={`/cliente/convite/novo?mode=template&templateId=${template.id}`}
-    className="inline-flex flex-1 items-center justify-center rounded-xl bg-gray-900 px-3 py-3 text-sm font-medium text-white transition hover:bg-gray-700"
-  >
-    <Pencil className="mr-2 h-4 w-4" />
-    Editar
-  </a>
-</div>
-</div>
+                            <a
+                              href={`/cliente/convite/novo?mode=template&templateId=${template.id}`}
+                              className="inline-flex flex-1 items-center justify-center rounded-xl bg-gray-900 px-3 py-3 text-sm font-medium text-white transition hover:bg-gray-700"
+                            >
+                              <Pencil className="mr-2 h-4 w-4" />
+                              Editar
+                            </a>
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
