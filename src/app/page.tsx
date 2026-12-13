@@ -135,14 +135,18 @@ export default function Home() {
             pelo WhatsApp e organize os presentes via Pix, tudo em um único link.
           </p>
 
-          <div className="mt-9 flex flex-wrap gap-4">
-            <Link
-              href="/login"
-              className="flex items-center gap-2 rounded-full bg-[#bd8290] px-7 py-4 font-semibold text-white transition hover:bg-[#a96f7d]"
-            >
-              Testar grátis por 7 dias <ArrowRight size={18} />
-            </Link>
-          </div>
+         
+<div className="mt-9 flex flex-wrap gap-4">
+  <Link
+    href="/login"
+    className="flex items-center gap-2 rounded-full bg-[#bd8290] px-7 py-4 font-semibold text-white transition hover:bg-[#a96f7d]"
+  >
+    Testar grátis por 7 dias <ArrowRight size={18} />
+  </Link>
+
+
+</div>
+
 
           <div className="mt-4 text-sm text-[#827373]">
             Sem cartão de crédito • Cancele quando quiser
@@ -153,27 +157,52 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="relative">
-          <div className="rounded-[32px] bg-[#f3e4e3] p-8 md:p-12">
-            <div className="rounded-2xl bg-white p-8 text-center shadow-xl">
-              <Sparkles className="mx-auto h-8 w-8 text-[#bd8290]" />
-              <p className="mt-5 text-sm uppercase tracking-[0.3em] text-[#bd8290]">
-                Você está convidado
-              </p>
-              <h2 className="mt-5 font-serif text-4xl text-[#6c5054]">
-                Um dia especial
-              </h2>
-              <div className="mx-auto my-6 h-px w-20 bg-[#d9b6bc]" />
-              <p className="text-[#927c7d]">
-                Uma celebração cheia de amor e momentos inesquecíveis.
-              </p>
-              <div className="mt-8 text-sm text-[#bd8290]">
-                Com carinho, esperamos você!
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      
+<div className="relative">
+  <div className="rounded-[32px] border border-[#ead3d5] bg-gradient-to-br from-[#f8eeee] to-[#f0dddd] p-6 shadow-lg md:p-12">
+    <div className="rounded-[26px] border border-[#f1e3e3] bg-white p-8 text-center shadow-xl md:p-10">
+      <Sparkles className="mx-auto h-9 w-9 text-[#bd8290]" />
+
+      <p className="mt-5 text-xs font-semibold uppercase tracking-[0.35em] text-[#bd8290]">
+        Você está convidado
+      </p>
+
+      <h2 className="mt-5 font-serif text-4xl text-[#6c5054] md:text-5xl">
+        Um dia especial
+      </h2>
+
+      <div className="mx-auto my-6 h-px w-20 bg-[#d9b6bc]" />
+
+      <p className="mx-auto max-w-sm leading-relaxed text-[#927c7d]">
+        Uma celebração cheia de amor e momentos inesquecíveis.
+      </p>
+
+      <div className="mt-8 font-serif text-lg italic text-[#bd8290]">
+        Com carinho, esperamos você!
+      </div>
+
+      <div className="mt-9 flex justify-center">
+        <Link
+          href="/convite/-55326"
+          target="_blank"
+          className="group inline-flex items-center justify-center gap-3 rounded-full bg-[#bd8290] px-8 py-4 text-sm font-semibold text-white shadow-md shadow-[#bd8290]/20 transition-all duration-300 hover:-translate-y-1 hover:bg-[#a96f7d] hover:shadow-lg"
+        >
+          Ver convite de demonstração
+          <ArrowRight
+            size={18}
+            className="transition-transform duration-300 group-hover:translate-x-1"
+          />
+        </Link>
+      </div>
+
+      <p className="mt-4 text-xs tracking-wide text-[#b49b9e]">
+        Clique e inspire-se ✨
+      </p>
+    </div>
+  </div>
+</div>
+</section>
+
 
     <section
   id="recursos"

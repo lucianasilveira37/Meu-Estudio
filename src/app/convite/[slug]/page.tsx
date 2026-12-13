@@ -595,10 +595,10 @@ useEffect(() => {
 
   const canvasItems: [string, string, number][] = [
     ['symbol', project.symbol || '', 48],
-    ['eyebrow', 'VOCÊ É NOSSO CONVIDADO', 12],
+    ['eyebrow', '', 12],
     [
       'title',
-      project.name || '',
+      '',
       Number.parseInt(project.titleSize || '27', 10) || 27,
     ],
     ['message', project.message || '', 16],

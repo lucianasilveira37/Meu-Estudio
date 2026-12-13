@@ -639,30 +639,32 @@ function EditorConviteContent() {
     )
   }
 
-  function getFieldText(id: string): string {
-    switch (id) {
-      case 'symbol':
-        return '🎀'
-      case 'eyebrow':
-        return 'Uma ocasião especial'
-      case 'title':
-        return content.name || 'Nome do evento'
-      case 'message':
-        return content.message || 'Sua mensagem aparecerá aqui'
-      case 'date':
-        return content.date ? `📅 ${content.date}` : '📅 Data do evento'
-      case 'time':
-        return content.time ? `🕒 ${content.time}` : '🕒 Horário'
-      case 'location':
-        return content.location ? `📍 ${content.location}` : '📍 Local'
-      case 'address':
-        return content.address || 'Endereço'
-      case 'maps':
-        return content.mapsUrl ? 'Ver localização' : 'Link do mapa'
-      default:
-        return ''
-    }
+ 
+function getFieldText(id: string): string {
+  switch (id) {
+    case 'symbol':
+      return '🎀'
+    case 'eyebrow':
+      return ''
+    case 'title':
+      return content.name || ''
+    case 'message':
+      return content.message || ''
+    case 'date':
+      return content.date ? `📅 ${content.date}` : ''
+    case 'time':
+      return content.time ? `🕒 ${content.time}` : ''
+    case 'location':
+      return content.location ? `📍 ${content.location}` : ''
+    case 'address':
+      return content.address || ''
+    case 'maps':
+      return content.mapsUrl ? 'Ver localização' : ''
+    default:
+      return ''
   }
+}
+
 
   function startDrag(
     event: PointerEvent<HTMLDivElement>,
@@ -2694,6 +2696,10 @@ function EditorConviteContent() {
                 {fields.map(([id]) => {
                   const position = getPosition(id)
 
+                  const fieldText = getFieldText(id)
+
+if (!fieldText.trim()) return null
+
                   const isSelected =
                     selected === id &&
                     !selectedDecoration &&
@@ -2742,7 +2748,7 @@ function EditorConviteContent() {
                         overflowWrap: 'anywhere',
                       }}
                     >
-                      {getFieldText(id)}
+                     {fieldText}
                     </div>
                   )
                 })}
