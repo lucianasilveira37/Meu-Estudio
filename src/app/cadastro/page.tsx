@@ -104,29 +104,44 @@ export default function CadastroPage() {
     }
   }
 
+  const inputClass =
+    'w-full rounded-xl border border-[#e9e2ee] bg-white px-4 py-3 text-sm text-[#29252d] outline-none transition placeholder:text-[#aaa1b0] focus:border-[#76569f] focus:ring-2 focus:ring-[#76569f]/15'
+
+  const labelClass =
+    'mb-1.5 block text-sm font-medium text-[#49404f]'
+
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[#fff8f8] px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#faf7fc] px-4 py-10">
 
+      {/* Decoração do fundo */}
+      <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-[#e7dcf2] opacity-60 blur-3xl" />
+
+      <div className="pointer-events-none absolute -bottom-32 -right-32 h-80 w-80 rounded-full bg-[#f8eaf1] opacity-70 blur-3xl" />
+
+      <div className="relative z-10 w-full max-w-md rounded-3xl border border-[#e9e2ee] bg-white p-6 shadow-xl shadow-[#604181]/10 sm:p-8">
+
+        {/* Cabeçalho */}
         <div className="mb-7 text-center">
-          <div className="mb-3 text-4xl">✉️</div>
 
-          <h1 className="text-3xl font-bold text-[#9b5275]">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#f0e9f8] text-3xl">
+            ✉️
+          </div>
+
+          <h1 className="text-3xl font-bold tracking-tight text-[#604181]">
             Estúdio Convites
           </h1>
 
-          <p className="mt-2 text-sm text-gray-500">
+          <p className="mt-2 text-sm leading-relaxed text-[#716978]">
             Crie sua conta e comece a personalizar seus convites.
           </p>
+
         </div>
 
+        {/* Formulário */}
         <form onSubmit={cadastrar} className="space-y-4">
 
           <div>
-            <label
-              htmlFor="nome"
-              className="mb-1 block text-sm font-medium text-gray-700"
-            >
+            <label htmlFor="nome" className={labelClass}>
               Nome completo
             </label>
 
@@ -139,15 +154,12 @@ export default function CadastroPage() {
               minLength={2}
               autoComplete="name"
               placeholder="Seu nome"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#b66b8d]"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="email"
-              className="mb-1 block text-sm font-medium text-gray-700"
-            >
+            <label htmlFor="email" className={labelClass}>
               E-mail
             </label>
 
@@ -159,15 +171,12 @@ export default function CadastroPage() {
               required
               autoComplete="email"
               placeholder="seu@email.com"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#b66b8d]"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="senha"
-              className="mb-1 block text-sm font-medium text-gray-700"
-            >
+            <label htmlFor="senha" className={labelClass}>
               Senha
             </label>
 
@@ -180,15 +189,12 @@ export default function CadastroPage() {
               minLength={6}
               autoComplete="new-password"
               placeholder="Mínimo de 6 caracteres"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#b66b8d]"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="confirmarSenha"
-              className="mb-1 block text-sm font-medium text-gray-700"
-            >
+            <label htmlFor="confirmarSenha" className={labelClass}>
               Confirmar senha
             </label>
 
@@ -201,15 +207,15 @@ export default function CadastroPage() {
               minLength={6}
               autoComplete="new-password"
               placeholder="Digite a senha novamente"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-[#b66b8d]"
+              className={inputClass}
             />
           </div>
 
           {/* Política de Privacidade e marketing */}
+          <div className="space-y-4 rounded-2xl border border-[#e9e2ee] bg-[#faf7fc] p-4">
 
-          <div className="space-y-3 rounded-lg bg-[#fff8f8] p-4">
+            <label className="flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-[#49404f]">
 
-            <label className="flex items-start gap-2 text-sm text-gray-700">
               <input
                 type="checkbox"
                 checked={privacidadeAceita}
@@ -217,7 +223,7 @@ export default function CadastroPage() {
                   setPrivacidadeAceita(e.target.checked)
                 }
                 required
-                className="mt-1 accent-[#a9577c]"
+                className="mt-1 h-4 w-4 shrink-0 accent-[#76569f]"
               />
 
               <span>
@@ -226,36 +232,42 @@ export default function CadastroPage() {
                   href="/politica-de-privacidade"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-semibold text-[#a9577c] underline"
+                  className="font-semibold text-[#76569f] underline decoration-[#76569f]/40 underline-offset-2 hover:text-[#604181]"
                 >
                   Política de Privacidade
                 </Link>.
-                <span className="text-red-600"> *</span>
+                <span className="ml-1 text-red-500">*</span>
               </span>
+
             </label>
 
-            <label className="flex items-start gap-2 text-sm text-gray-700">
+            <div className="border-t border-[#e9e2ee]" />
+
+            <label className="flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-[#716978]">
+
               <input
                 type="checkbox"
                 checked={marketingConsent}
                 onChange={(e) =>
                   setMarketingConsent(e.target.checked)
                 }
-                className="mt-1 accent-[#a9577c]"
+                className="mt-1 h-4 w-4 shrink-0 accent-[#76569f]"
               />
 
               <span>
                 Aceito receber novidades e comunicações promocionais
-                por e-mail. (Opcional)
+                por e-mail. <span className="text-[#a49aa9]">(Opcional)</span>
               </span>
+
             </label>
 
           </div>
 
+          {/* Mensagens */}
           {erro && (
             <p
               role="alert"
-              className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+              className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
             >
               {erro}
             </p>
@@ -264,32 +276,44 @@ export default function CadastroPage() {
           {sucesso && (
             <p
               role="status"
-              className="rounded-lg bg-green-50 p-3 text-sm text-green-700"
+              className="rounded-xl border border-green-100 bg-green-50 p-3 text-sm text-green-700"
             >
               {sucesso}
             </p>
           )}
 
+          {/* Botão */}
           <button
             type="submit"
             disabled={carregando}
-            className="w-full rounded-lg bg-[#a9577c] px-4 py-3 font-semibold text-white transition hover:bg-[#914568] disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-xl bg-[#76569f] px-4 py-3.5 font-semibold text-white shadow-md shadow-[#76569f]/20 transition duration-200 hover:bg-[#604181] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
           >
             {carregando ? 'Criando conta...' : 'Criar minha conta'}
           </button>
 
         </form>
 
-        <p className="mt-6 text-center text-sm text-gray-600">
+        {/* Link para login */}
+        <p className="mt-7 text-center text-sm text-[#716978]">
           Já possui uma conta?{' '}
 
           <Link
             href="/login"
-            className="font-semibold text-[#a9577c] hover:underline"
+            className="font-semibold text-[#76569f] underline-offset-4 hover:text-[#604181] hover:underline"
           >
             Fazer login
           </Link>
         </p>
+
+        {/* Voltar ao início */}
+        <div className="mt-5 text-center">
+          <Link
+            href="/"
+            className="text-xs font-medium text-[#9b91a1] transition hover:text-[#604181]"
+          >
+            ← Voltar para o início
+          </Link>
+        </div>
 
       </div>
     </main>

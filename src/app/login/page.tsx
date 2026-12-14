@@ -4,7 +4,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase";
-import { Sparkles, Mail, Lock, Loader2, KeyRound } from "lucide-react";
+import {
+  Sparkles,
+  Mail,
+  Lock,
+  Loader2,
+  KeyRound,
+} from "lucide-react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -33,17 +39,16 @@ export default function LoginPage() {
       const user = data.user;
 
       const { data: admin, error: adminError } = await supabase
-  .from("admin_users")
-  .select("user_id")
-  .eq("user_id", user.id)
-  .maybeSingle();
+        .from("admin_users")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-if (adminError) throw adminError;
+      if (adminError) throw adminError;
 
-if (admin) {
-  window.location.href = "/admin";
-  return;
-
+      if (admin) {
+        window.location.href = "/admin";
+        return;
       }
 
       const { data: profile, error: profileError } = await supabase
@@ -60,6 +65,7 @@ if (admin) {
         setError(
           "Sua conta foi autenticada, mas seu perfil de cliente ainda não foi encontrado. Entre em contato com o suporte."
         );
+
         await supabase.auth.signOut();
       }
     } catch (err) {
@@ -111,95 +117,126 @@ if (admin) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#fffaf7] px-5 py-12">
-      <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl md:p-10">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#faf7fc] px-5 py-12">
 
+      {/* DECORAÇÃO DE FUNDO */}
+      <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-[#f0e9f8] opacity-70 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -right-32 h-80 w-80 rounded-full bg-[#f8eaf1] opacity-70 blur-3xl" />
+
+      {/* CARTÃO DE LOGIN */}
+      <div className="relative w-full max-w-md rounded-3xl border border-[#e9e2ee] bg-white p-8 shadow-xl shadow-[#604181]/10 md:p-10">
+
+        {/* LOGO E TÍTULO */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f5e9e9] text-[#bd8290]">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f0e9f8] text-[#76569f]">
             <Sparkles size={28} />
           </div>
 
-          <h1 className="text-2xl font-bold text-[#493b3b]">
+          <h1 className="text-2xl font-bold text-[#29252d]">
             Bem-vindo de volta!
           </h1>
 
-          <p className="mt-2 text-sm text-[#927c7d]">
+          <p className="mt-2 text-sm text-[#716978]">
             Entre na sua conta do Estúdio de Convites.
           </p>
         </div>
 
+        {/* FORMULÁRIO */}
         <form onSubmit={handleLogin} className="space-y-5">
 
+          {/* E-MAIL */}
           <div>
-            <label className="mb-2 block text-sm font-medium text-[#493b3b]">
+            <label
+              htmlFor="email"
+              className="mb-2 block text-sm font-medium text-[#29252d]"
+            >
               E-mail
             </label>
 
-            <div className="flex items-center gap-3 rounded-xl border border-[#eadfdf] px-4">
-              <Mail size={18} className="text-[#bd8290]" />
+            <div className="flex items-center gap-3 rounded-xl border border-[#e9e2ee] bg-white px-4 transition focus-within:border-[#76569f] focus-within:ring-2 focus-within:ring-[#76569f]/10">
+              <Mail size={18} className="text-[#76569f]" />
+
               <input
+                id="email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="seu@email.com"
                 autoComplete="email"
-                className="w-full py-3 outline-none"
+                className="w-full bg-transparent py-3 text-[#29252d] outline-none placeholder:text-[#a39baa]"
               />
             </div>
           </div>
 
+          {/* SENHA */}
           <div>
-            <label className="mb-2 block text-sm font-medium text-[#493b3b]">
+            <label
+              htmlFor="password"
+              className="mb-2 block text-sm font-medium text-[#29252d]"
+            >
               Senha
             </label>
 
-            <div className="flex items-center gap-3 rounded-xl border border-[#eadfdf] px-4">
-              <Lock size={18} className="text-[#bd8290]" />
+            <div className="flex items-center gap-3 rounded-xl border border-[#e9e2ee] bg-white px-4 transition focus-within:border-[#76569f] focus-within:ring-2 focus-within:ring-[#76569f]/10">
+              <Lock size={18} className="text-[#76569f]" />
+
               <input
+                id="password"
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Sua senha"
                 autoComplete="current-password"
-                className="w-full py-3 outline-none"
+                className="w-full bg-transparent py-3 text-[#29252d] outline-none placeholder:text-[#a39baa]"
               />
             </div>
 
+            {/* RECUPERAÇÃO DE SENHA */}
             <div className="mt-2 text-right">
               <button
                 type="button"
                 onClick={handleForgotPassword}
                 disabled={sendingRecovery}
-                className="inline-flex items-center gap-1 text-sm font-medium text-[#bd8290] hover:underline disabled:opacity-60"
+                className="inline-flex items-center gap-1 text-sm font-medium text-[#76569f] transition hover:text-[#604181] hover:underline disabled:opacity-60"
               >
                 {sendingRecovery ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
                   <KeyRound size={14} />
                 )}
+
                 Esqueci minha senha
               </button>
             </div>
           </div>
 
+          {/* MENSAGEM DE ERRO */}
           {error && (
-            <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-600">
+            <p
+              role="alert"
+              className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700"
+            >
               {error}
             </p>
           )}
 
+          {/* MENSAGEM DE SUCESSO */}
           {success && (
-            <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-700">
+            <p
+              role="status"
+              className="rounded-xl border border-green-100 bg-green-50 p-3 text-sm text-green-700"
+            >
               {success}
             </p>
           )}
 
+          {/* BOTÃO ENTRAR */}
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#bd8290] py-4 font-semibold text-white transition hover:bg-[#a96f7d] disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#76569f] py-4 font-semibold text-white shadow-md shadow-[#76569f]/20 transition hover:bg-[#604181] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
               <>
@@ -212,21 +249,26 @@ if (admin) {
           </button>
         </form>
 
-        <div className="mt-7 border-t border-[#f0e7e7] pt-6 text-center">
-          <p className="text-sm text-[#927c7d]">
+        {/* CADASTRO */}
+        <div className="mt-7 border-t border-[#e9e2ee] pt-6 text-center">
+          <p className="text-sm text-[#716978]">
             Ainda não possui uma conta?
           </p>
 
           <Link
             href="/cadastro"
-            className="mt-2 inline-block font-semibold text-[#bd8290] hover:underline"
+            className="mt-2 inline-block font-semibold text-[#76569f] transition hover:text-[#604181] hover:underline"
           >
             Criar minha conta
           </Link>
         </div>
 
+        {/* VOLTAR AO INÍCIO */}
         <div className="mt-5 text-center">
-          <Link href="/" className="text-sm text-[#bd8290] hover:underline">
+          <Link
+            href="/"
+            className="text-sm text-[#716978] transition hover:text-[#76569f] hover:underline"
+          >
             Voltar ao início
           </Link>
         </div>

@@ -241,6 +241,8 @@ function EditorConviteContent() {
   const [templateDescription, setTemplateDescription] = useState('')
   const [templateId, setTemplateId] = useState('')
 
+  const [uploadingBackground, setUploadingBackground] = useState(false)
+
   const loadTemplates = useCallback(async () => {
     setTemplatesLoading(true)
 
@@ -783,6 +785,79 @@ function getFieldText(id: string): string {
     setSelectedExtra('')
   }
 
+ 
+ async function uploadBackgroundImage(file: File | undefined) {
+  if (!file) return
+
+  if (!file.type.startsWith('image/')) {
+    setError('Selecione um arquivo de imagem.')
+    return
+  }
+
+  if (file.size > 50 * 1024 * 1024) {
+    setError('A imagem deve ter no máximo 50 MB.')
+    return
+  }
+
+  if (!userId) {
+    setError('Faça login novamente para enviar a imagem.')
+    return
+  }
+
+  setUploadingBackground(true)
+  setError('')
+  setSuccess('')
+
+  try {
+    const safeName = file.name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9._-]/g, '-')
+
+    const filePath =
+      `${userId}/backgrounds/${Date.now()}-${safeName}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('gift-images')
+      .upload(filePath, file, {
+        contentType: file.type,
+        upsert: false,
+      })
+
+    if (uploadError) throw uploadError
+
+    const { data } = supabase.storage
+      .from('gift-images')
+      .getPublicUrl(filePath)
+
+    if (!data.publicUrl) {
+      throw new Error('Não foi possível obter o endereço da imagem.')
+    }
+
+    setContent(current => ({
+      ...current,
+      backgroundImage: data.publicUrl,
+      backgroundAssetPath: '',
+    }))
+
+    setSuccess(
+      'Imagem de fundo enviada! Clique em Salvar alterações para gravar o convite.'
+    )
+  } catch (err) {
+    console.error('Erro ao enviar fundo:', err)
+
+    setError(
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível enviar a imagem de fundo.'
+    )
+  } finally {
+    setUploadingBackground(false)
+  }
+}
+ 
+ 
+ 
   async function saveInvitation(publish = false) {
     if (!userId) {
       setError('Faça login novamente para salvar.')
@@ -1397,8 +1472,8 @@ function getFieldText(id: string): string {
   const styles: Record<string, CSSProperties> = {
     page: {
       minHeight: '100vh',
-      background: '#f5f1ed',
-      color: '#45352f',
+      background: '#faf7fc',
+      color: '#29252d',
       padding: 20,
       fontFamily: 'Arial, sans-serif',
     },
@@ -1414,17 +1489,17 @@ function getFieldText(id: string): string {
       border: 'none',
       borderRadius: 9,
       padding: '11px 16px',
-      background: '#795548',
+      background: '#76569f',
       color: 'white',
       cursor: 'pointer',
       fontWeight: 600,
     },
     secondaryButton: {
-      border: '1px solid #d6c5bc',
+      border: '1px solid #e9e2ee',
       borderRadius: 9,
       padding: '10px 14px',
       background: 'white',
-      color: '#49352f',
+      color: '#29252d',
       cursor: 'pointer',
     },
     layout: {
@@ -1444,7 +1519,7 @@ function getFieldText(id: string): string {
     input: {
       width: '100%',
       padding: 11,
-      border: '1px solid #ded4ce',
+      border: '1px solid #e9e2ee',
       borderRadius: 8,
       marginTop: 6,
       marginBottom: 12,
@@ -1464,7 +1539,7 @@ function getFieldText(id: string): string {
     canvasWrap: {
       display: 'flex',
       justifyContent: 'center',
-      background: '#e8dfda',
+      background: '#f0e9f8',
       borderRadius: 14,
       padding: 16,
       overflow: 'hidden',
@@ -1486,17 +1561,17 @@ function getFieldText(id: string): string {
       touchAction: 'none',
     },
     tab: {
-      border: '1px solid #ded4ce',
+      border: '1px solid #e9e2ee',
       borderRadius: 8,
       padding: '9px 11px',
       background: 'white',
       cursor: 'pointer',
     },
     selectedTab: {
-      border: '1px solid #795548',
+      border: '1px solid #76569f',
       borderRadius: 8,
       padding: '9px 11px',
-      background: '#f4e9e3',
+      background: '#f0e9f8',
       cursor: 'pointer',
     },
   }
@@ -1516,7 +1591,7 @@ function getFieldText(id: string): string {
           <p
             style={{
               margin: '5px 0 0',
-              color: '#77675f',
+              color: '#716978',
               fontSize: 13,
             }}
           >
@@ -1553,7 +1628,7 @@ function getFieldText(id: string): string {
           {!isTemplateMode && (
             <button
               type="button"
-              style={{ ...styles.button, background: '#39734d' }}
+              style={{ ...styles.button, background: '#604181' }}
               disabled={saving}
               onClick={() => saveInvitation(true)}
             >
@@ -1566,8 +1641,8 @@ function getFieldText(id: string): string {
       {error && (
         <div
           style={{
-            background: '#ffe8e8',
-            color: '#9c2525',
+            background: '#f8eaf1',
+            color: '#604181',
             padding: 12,
             borderRadius: 8,
             marginBottom: 14,
@@ -1580,8 +1655,8 @@ function getFieldText(id: string): string {
       {success && (
         <div
           style={{
-            background: '#e5f5e9',
-            color: '#28643a',
+            background: '#f0e9f8',
+            color: '#604181',
             padding: 12,
             borderRadius: 8,
             marginBottom: 14,
@@ -1831,6 +1906,66 @@ function getFieldText(id: string): string {
                   }
                 />
 
+
+                <h3 style={{ ...styles.subheading, marginTop: 22 }}>
+  Enviar imagem do computador
+</h3>
+
+<label style={styles.label}>
+  Escolha uma imagem para usar como fundo
+</label>
+
+<input
+  type="file"
+  accept="image/*"
+  style={styles.input}
+  disabled={uploadingBackground}
+  onChange={e => {
+    const file = e.target.files?.[0]
+    uploadBackgroundImage(file)
+    e.target.value = ''
+  }}
+/>
+
+{uploadingBackground && (
+  <p style={{ fontSize: 13, color: '#76569f' }}>
+    Enviando imagem de fundo...
+  </p>
+)}
+
+{content.backgroundImage && (
+  <div style={{ marginBottom: 15 }}>
+    <img
+      src={content.backgroundImage}
+      alt="Prévia do fundo"
+      style={{
+        width: '100%',
+        maxHeight: 180,
+        objectFit: 'cover',
+        borderRadius: 8,
+        border: '1px solid #e9e2ee',
+      }}
+    />
+
+    <button
+      type="button"
+      style={{
+        ...styles.secondaryButton,
+        marginTop: 8,
+      }}
+      onClick={() => {
+        setContent(current => ({
+          ...current,
+          backgroundImage: '',
+          backgroundAssetPath: '',
+        }))
+      }}
+    >
+      Remover imagem de fundo
+    </button>
+  </div>
+)}
+
                 <label style={styles.label}>Estilo da fonte</label>
                 <select
                   style={styles.input}
@@ -1887,8 +2022,8 @@ function getFieldText(id: string): string {
                         borderRadius: 8,
                         border:
                           content.backgroundImage === background.image_url
-                            ? '3px solid #795548'
-                            : '1px solid #ddd',
+                            ? '3px solid #76569f'
+                            : '1px solid #e9e2ee',
                         background: 'white',
                         cursor: 'pointer',
                       }}
@@ -1919,7 +2054,7 @@ function getFieldText(id: string): string {
               <>
                 <h3 style={styles.subheading}>Adicionar enfeites</h3>
 
-                <p style={{ fontSize: 13, color: '#77675f' }}>
+                <p style={{ fontSize: 13, color: '#716978' }}>
                   Escolha um símbolo e depois arraste no convite.
                 </p>
 
@@ -1949,7 +2084,7 @@ function getFieldText(id: string): string {
                 <hr
                   style={{
                     border: 0,
-                    borderTop: '1px solid #eee',
+                    borderTop: '1px solid #e9e2ee',
                     margin: '18px 0',
                   }}
                 />
@@ -1958,7 +2093,7 @@ function getFieldText(id: string): string {
                   Materiais da Biblioteca
                 </h3>
 
-                <p style={{ fontSize: 13, color: '#77675f' }}>
+                <p style={{ fontSize: 13, color: '#716978' }}>
                   Escolha um fundo ou uma moldura para aplicar
                   diretamente ao convite.
                 </p>
@@ -2001,7 +2136,7 @@ function getFieldText(id: string): string {
                   <p
                     style={{
                       fontSize: 13,
-                      color: '#887b74',
+                      color: '#716978',
                     }}
                   >
                     Nenhum material encontrado nesta categoria.
@@ -2023,7 +2158,7 @@ function getFieldText(id: string): string {
                         style={{
                           padding: 8,
                           borderRadius: 9,
-                          border: '1px solid #ded4ce',
+                          border: '1px solid #e9e2ee',
                           background: 'white',
                           cursor: 'pointer',
                           textAlign: 'left',
@@ -2050,7 +2185,7 @@ function getFieldText(id: string): string {
                           style={{
                             display: 'block',
                             marginTop: 7,
-                            color: '#795548',
+                            color: '#76569f',
                             fontSize: 12,
                             fontWeight: 600,
                           }}
@@ -2103,7 +2238,7 @@ function getFieldText(id: string): string {
                 <hr
                   style={{
                     border: 0,
-                    borderTop: '1px solid #eee',
+                    borderTop: '1px solid #e9e2ee',
                     margin: '18px 0',
                   }}
                 />
@@ -2131,7 +2266,7 @@ function getFieldText(id: string): string {
                 <hr
                   style={{
                     border: 0,
-                    borderTop: '1px solid #eee',
+                    borderTop: '1px solid #e9e2ee',
                     margin: '18px 0',
                   }}
                 />
@@ -2219,7 +2354,7 @@ function getFieldText(id: string): string {
                     type="button"
                     style={{
                       ...styles.button,
-                      background: '#a33d3d',
+                      background: '#c17d9e',
                     }}
                     onClick={() =>
                       removeDecoration(selectedDecoration)
@@ -2234,7 +2369,7 @@ function getFieldText(id: string): string {
                     type="button"
                     style={{
                       ...styles.button,
-                      background: '#a33d3d',
+                      background: '#c17d9e',
                     }}
                     onClick={() => removeExtraText(selectedExtra)}
                   >
@@ -2252,7 +2387,7 @@ function getFieldText(id: string): string {
                   <p
                     style={{
                       fontSize: 13,
-                      color: '#8b5b25',
+                      color: '#c17d9e',
                     }}
                   >
                     Você pode adicionar presentes agora. Eles serão salvos
@@ -2285,7 +2420,7 @@ function getFieldText(id: string): string {
                   <p
                     style={{
                       fontSize: 13,
-                      color: '#795548',
+                      color: '#76569f',
                     }}
                   >
                     Enviando imagem...
@@ -2308,9 +2443,9 @@ function getFieldText(id: string): string {
         width: 200,
         height: 200,
         objectFit: 'contain',
-        border: '2px solid #333',
+        border: '2px solid #e9e2ee',
         borderRadius: 8,
-        backgroundColor: '#eee',
+        backgroundColor: '#e9e2ee',
                       }}
                         onLoad={() => console.log('Imagem carregada com sucesso!')}
       onError={() => console.error('Erro ao carregar a imagem:', giftImage)}
@@ -2319,7 +2454,7 @@ function getFieldText(id: string): string {
                     <p
                       style={{
                         fontSize: 12,
-                        color: '#39734d',
+                        color: '#604181',
                       }}
                     >
                       Foto selecionada com sucesso.
@@ -2375,7 +2510,7 @@ function getFieldText(id: string): string {
                 <hr
                   style={{
                     border: 0,
-                    borderTop: '1px solid #eee',
+                    borderTop: '1px solid #e9e2ee',
                     margin: '18px 0',
                   }}
                 />
@@ -2389,7 +2524,7 @@ function getFieldText(id: string): string {
                       alignItems: 'center',
                       gap: 8,
                       padding: '10px 0',
-                      borderBottom: '1px solid #eee',
+                      borderBottom: '1px solid #e9e2ee',
                     }}
                   >
                     <div
@@ -2426,7 +2561,7 @@ function getFieldText(id: string): string {
                       type="button"
                       style={{
                         ...styles.secondaryButton,
-                        color: '#a33d3d',
+                        color: '#c17d9e',
                       }}
                       onClick={() => deleteGift(gift.id)}
                     >
@@ -2444,7 +2579,7 @@ function getFieldText(id: string): string {
                       alignItems: 'center',
                       gap: 8,
                       padding: '10px 0',
-                      borderBottom: '1px solid #eee',
+                      borderBottom: '1px solid #e9e2ee',
                     }}
                   >
                     <div
@@ -2476,7 +2611,7 @@ function getFieldText(id: string): string {
                           </div>
                         )}
 
-                        <small style={{ color: '#8b5b25' }}>
+                        <small style={{ color: '#c17d9e' }}>
                           Aguardando salvar o convite
                         </small>
                       </div>
@@ -2486,7 +2621,7 @@ function getFieldText(id: string): string {
                       type="button"
                       style={{
                         ...styles.secondaryButton,
-                        color: '#a33d3d',
+                        color: '#c17d9e',
                       }}
                       onClick={() => deletePendingGift(gift.tempId)}
                     >
@@ -2498,7 +2633,7 @@ function getFieldText(id: string): string {
                 {gifts.length === 0 && pendingGifts.length === 0 && (
                   <p
                     style={{
-                      color: '#887b74',
+                      color: '#716978',
                       fontSize: 13,
                     }}
                   >
@@ -2509,7 +2644,7 @@ function getFieldText(id: string): string {
                 <hr
                   style={{
                     border: 0,
-                    borderTop: '1px solid #eee',
+                    borderTop: '1px solid #e9e2ee',
                     margin: '24px 0',
                   }}
                 />
@@ -2521,7 +2656,7 @@ function getFieldText(id: string): string {
                 <p
                   style={{
                     fontSize: 13,
-                    color: '#77675f',
+                    color: '#716978',
                   }}
                 >
                   Cadastre sugestões com nome e tamanho.
@@ -2565,13 +2700,13 @@ function getFieldText(id: string): string {
                         alignItems: 'center',
                         gap: 8,
                         padding: '10px 0',
-                        borderBottom: '1px solid #eee',
+                        borderBottom: '1px solid #e9e2ee',
                       }}
                     >
                       <div>
                         <strong>{item.category}</strong>
                         <div>
-                          <small style={{ color: '#77675f' }}>
+                          <small style={{ color: '#716978' }}>
                             {item.detail}
                           </small>
                         </div>
@@ -2581,7 +2716,7 @@ function getFieldText(id: string): string {
                         type="button"
                         style={{
                           ...styles.secondaryButton,
-                          color: '#a33d3d',
+                          color: '#c17d9e',
                         }}
                         onClick={() => deleteGiftSuggestion(item.id)}
                       >
@@ -2593,7 +2728,7 @@ function getFieldText(id: string): string {
                   {(content.giftSuggestions || []).length === 0 && (
                     <p
                       style={{
-                        color: '#887b74',
+                        color: '#716978',
                         fontSize: 13,
                       }}
                     >
@@ -2656,7 +2791,7 @@ function getFieldText(id: string): string {
                 <p
                   style={{
                     fontSize: 12,
-                    color: '#887b74',
+                    color: '#716978',
                   }}
                 >
                   Confira os dados antes de publicar. O editor salva
@@ -2674,7 +2809,7 @@ function getFieldText(id: string): string {
             <p
               style={{
                 fontSize: 13,
-                color: '#77675f',
+                color: '#716978',
               }}
             >
               Arraste os textos e enfeites para mudar suas posições.
@@ -2739,7 +2874,7 @@ if (!fieldText.trim()) return null
                         cursor: 'grab',
                         padding: 4,
                         border: isSelected
-                          ? '1px dashed #b26b50'
+                          ? '1px dashed #c17d9e'
                           : '1px solid transparent',
                         borderRadius: 5,
                         touchAction: 'none',
@@ -2773,7 +2908,7 @@ if (!fieldText.trim()) return null
                       color: item.color,
                       border:
                         selectedExtra === item.id
-                          ? '1px dashed #b26b50'
+                          ? '1px dashed #c17d9e'
                           : '1px solid transparent',
                       padding: 4,
                       cursor: 'grab',
@@ -2807,7 +2942,7 @@ if (!fieldText.trim()) return null
                       cursor: 'grab',
                       border:
                         selectedDecoration === item.id
-                          ? '1px dashed #b26b50'
+                          ? '1px dashed #c17d9e'
                           : '1px solid transparent',
                       padding: 3,
                       touchAction: 'none',
